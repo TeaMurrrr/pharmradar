@@ -22,7 +22,8 @@
 
   <header class="top"><div class="wrap bar">
     <a class="brand" href="./index.html" aria-label="Фармрадар, главная"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-radar"/></svg></span>Фармрадар</a>
-    <button id="open-about" class="text-button" type="button"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>О выпуске</button>
+    <div class="bar-actions"><a id="local-entry" href="http://127.0.0.1:8765/" hidden>Открыть локальную базу</a>
+    <button id="open-about" class="text-button" type="button"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>О выпуске</button></div>
   </div></header>
 
   <main class="wrap">
@@ -45,13 +46,15 @@
       <div class="results-head">
         <div><p class="edition">Исторический выпуск · Июнь 2025</p><h2 id="results-title">События выпуска</h2></div>
         <div class="filters">
+          <label class="date-filter">Дата <input id="on" type="date" aria-label="Дата в списке"></label>
           <label class="select"><span class="sr-only">Страна</span><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><select id="country"><option value="">Все страны</option><option>США</option><option>Япония</option><option>Китай</option></select><svg class="icon caret" aria-hidden="true"><use href="#i-chevron"/></svg></label>
           <label class="select"><span class="sr-only">Тип события</span><svg class="icon" aria-hidden="true"><use href="#i-filter"/></svg><select id="kind"><option value="">Все события</option><option value="registration">Регистрация</option><option value="trial">Исследование</option></select><svg class="icon caret" aria-hidden="true"><use href="#i-chevron"/></svg></label>
         </div>
       </div>
       <div id="list">
-        <div class="columns list-head" aria-hidden="true"><span>Молекула</span><span>Событие</span><span>Страна</span><span>Публикация</span></div>
+        <div class="columns list-head" aria-hidden="true"><span>Молекула</span><span>Событие</span><span>Страна</span><span id="date-column">Публикация</span></div>
 
+        <!-- historical cards -->
         <details data-country="Япония" data-kind="registration" data-alias="болезнь фон Гиппеля Линдау рак почки почечно-клеточный рак Япония JP">
           <summary class="columns"><span class="molecule"><span class="glyph"><svg class="icon" aria-hidden="true"><use href="#i-pill"/></svg></span><span><strong>Белзутифан</strong><small lang="en">Belzutifan</small></span></span><span class="tag">Регистрация</span><span class="country">Япония</span><time datetime="2025-06-24">24 июня</time><svg class="icon more" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="dossier"><h3>Что изменилось</h3><p>Держатель регистрации сообщил об одобрении в Японии для двух групп пациентов — с опухолями при болезни фон Гиппеля — Линдау и с указанной в решении формой почечно-клеточного рака после предшествующего лечения.</p><h3>Действие для директора</h3><p>Наблюдать за двумя показаниями отдельно. При дальнейшем отборе оценить спрос в РФ для каждой группы.</p><a href="https://www.msd.co.jp/news/product-news-20250624-2/">Сообщение MSD Japan</a></div>
@@ -71,12 +74,14 @@
           <summary class="columns"><span class="molecule"><span class="glyph trial"><svg class="icon" aria-hidden="true"><use href="#i-trial"/></svg></span><span><strong>Пасритамиг</strong><small lang="en">Pasritamig</small></span></span><span class="tag trial">КИ · I фаза</span><span class="country">США</span><time datetime="2025-06-01">1 июня</time><svg class="icon more" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="dossier"><h3>Что изменилось</h3><p>Опубликованы результаты исследования I фазы NCT04898634 с участием центров в США. В исследование включали пациентов с метастатическим кастрационно-резистентным раком предстательной железы после предшествующей терапии.</p><h3>Действие для директора</h3><p>Наблюдать до появления сравнительных данных или запроса партнёра с объёмом и сроком. Основание — правило П3 для раннего клинического сигнала.</p><div class="sources"><a href="https://clinicaltrials.gov/study/NCT04898634">Запись ClinicalTrials.gov</a><a href="https://pubmed.ncbi.nlm.nih.gov/40450573/">Первичная публикация</a></div></div>
         </details>
+        <!-- end historical cards -->
       </div>
       <div id="empty" hidden><strong>Совпадений в выпуске нет</strong><p>Попробуйте другое название или снимите фильтры.</p><button class="outline" id="reset" type="button">Показать весь выпуск</button></div>
-      <div class="list-foot"><span id="status" role="status" aria-live="polite">Показано 4 из 4</span><button type="button" id="clear" class="link-button" hidden>Сбросить поиск и фильтры</button></div>
+      <div id="search-error" role="alert" hidden></div>
+      <div class="list-foot"><span id="status" role="status" aria-live="polite">Показано 4 из 4</span><span id="pager" hidden><button type="button" id="prev" class="link-button">Назад</button> · <button type="button" id="next" class="link-button">Далее</button></span><button type="button" id="clear" class="link-button" hidden>Сбросить поиск и фильтры</button></div>
     </section>
   </main>
 
-  <dialog id="about" aria-labelledby="about-title"><h2 id="about-title">О выпуске</h2><p>Поиск работает по четырём карточкам из исторического отчёта за июнь 2025 года. Три карточки описывают новые события. Китайская публикация подтверждает ранее известное одобрение.</p><p>Дата в списке относится к публикации. Выборка собрана вручную. Охват всех реестров за период не измерялся.</p><form method="dialog"><button class="primary">Закрыть</button></form></dialog>
+  <dialog id="about" aria-labelledby="about-title"><h2 id="about-title">О выпуске</h2><div id="historical-about"><p>Поиск работает по четырём карточкам из исторического отчёта за июнь 2025 года. Три карточки описывают новые события. Китайская публикация подтверждает ранее известное одобрение.</p><p>Дата в списке относится к публикации. Выборка собрана вручную. Охват всех реестров за период не измерялся.</p></div><div id="coverage" hidden></div><form method="dialog"><button class="primary">Закрыть</button></form></dialog>
 </body>
 </html>

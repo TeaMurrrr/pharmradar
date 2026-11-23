@@ -1,68 +1,180 @@
 "use strict";
 
-const form = document.querySelector("#search");
-const query = document.querySelector("#query");
-const country = document.querySelector("#country");
-const kind = document.querySelector("#kind");
-const clear = document.querySelector("#clear");
-const about = document.querySelector("#about");
+const $ = (id) => document.getElementById(id);
+const local = document.documentElement.dataset.store === "sqlite";
+const form = $("search"), query = $("query"), country = $("country"), kind = $("kind"), on = $("on");
+const countries = {"США":"US", "Япония":"JP", "Китай":"CN"};
+const labels = Object.fromEntries(Object.entries(countries).map(([label, code]) => [code, label]));
+const pageSize = 50;
+let offset = 0;
+let request;
 
-function normalize(value) {
-  return value.normalize("NFKC").toLocaleLowerCase("ru").replaceAll("ё", "е")
-    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+function normalize(text) {
+  return text.normalize("NFKC").toLocaleLowerCase("ru").replaceAll("ё","е")
+    .replace(/[^\p{L}\p{N}]+/gu," ").trim();
 }
 
-// Each search entry uses the same card the reader can open and check.
-const entries = Array.from(document.querySelectorAll("#list details"), card => {
-  const fields = Array.from(card.querySelectorAll("strong, small, .tag, .country, .dossier p"), field => field.textContent);
-  return { card, text: normalize([card.dataset.alias, ...fields].join(" ")) };
+const preview = Array.from(document.querySelectorAll("#list details"), card => {
+  const fields = Array.from(card.querySelectorAll("strong, small, .tag, .country, .dossier p"), e => e.textContent);
+  const date = card.querySelector("time").dateTime;
+  const ruDate = date.split("-").reverse().join(".");
+  return {card, date, text:normalize([card.dataset.alias, ...fields, date, ruDate].join(" "))};
 });
 
-function applySearch() {
-  const term = normalize(query.value);
-  const words = term ? term.split(/\s+/) : [];
-  let count = 0;
-  for (const { card, text } of entries) {
-    const matches = (!country.value || card.dataset.country === country.value)
-      && (!kind.value || card.dataset.kind === kind.value)
-      && words.every(word => text.includes(word));
-    card.hidden = !matches;
-    if (matches) count += 1;
-    else card.open = false;
+function markResults(count, matched, status) {
+  const filtered = query.value.trim() || country.value || kind.value || on.value;
+  $("results-title").textContent = filtered ? "Результаты поиска" : local ? "Локальный каталог" : "События выпуска";
+  $("list").hidden = count === 0;
+  $("empty").hidden = count !== 0;
+  $("status").textContent = status;
+  $("clear").hidden = !filtered || !count;
+  $("pager").hidden = !local || matched <= pageSize;
+  $("prev").disabled = offset === 0;
+  $("next").disabled = offset + count >= matched;
+}
+
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+
+function icon(name, cls="icon") {
+  const node = document.createElementNS("http://www.w3.org/2000/svg","svg");
+  node.setAttribute("class",cls);
+  node.setAttribute("aria-hidden","true");
+  const use = document.createElementNS(node.namespaceURI,"use");
+  use.setAttribute("href","#i-"+name);
+  node.append(use);
+  return node;
+}
+
+function cardFor(r) {
+  const card = el("details"), row = el("summary","","columns"), name = el("span","","molecule");
+  const trial = r.kind === "trial";
+  const glyph = el("span","",trial ? "glyph trial" : "glyph");
+  glyph.append(icon(trial ? "trial" : "pill"));
+  const title = el("span");
+  title.append(el("strong",r.molecule),el("small",r.subtitle || r.source));
+  name.append(glyph,title);
+  const stamp = el("time",r.date || "Неизвестна");
+  if (r.date) stamp.dateTime = r.date;
+  stamp.title = r.published ? "Дата публикации" : "Дата события";
+  const dateCell = el("span","","date-cell");
+  dateCell.append(stamp);
+  if (!r.published && r.event_date) dateCell.append(el("small","дата события"));
+  row.append(name,el("span",r.type_label,trial ? "tag trial" : "tag"),el("span",labels[r.country],"country"),dateCell,icon("chevron","icon more"));
+  const detail = el("div","","dossier");
+  detail.append(el("h3",r.molecule),el("p",r.summary));
+  if (r.action) detail.append(el("h3","Действие из досье"),el("p",r.action));
+  detail.append(el("h3","Запись источника"),el("p",[r.source, r.study_id, "Ключ "+r.key].filter(Boolean).join(" · ")));
+  detail.append(el("p","Публикация — "+(r.published || "не указана")+". Событие — "+(r.event_date || "не указано")+
+    ". Получено в каталог — "+r.retrieved+". "+r.date_note));
+  const links = el("div","","sources");
+  for (const source of r.links) {
+    const a = el("a",source.title);
+    a.href = source.url;
+    links.append(a);
   }
-  const filtered = Boolean(query.value.trim() || country.value || kind.value);
-  document.querySelector("#results-title").textContent = filtered ? "Результаты поиска" : "События выпуска";
-  document.querySelector("#list").hidden = count === 0;
-  document.querySelector("#empty").hidden = count !== 0;
-  document.querySelector("#status").textContent = "Показано " + count + " из " + entries.length;
-  clear.hidden = !filtered || count === 0;
+  const archive = el("a","Локальная копия · срез "+r.run);
+  archive.href = "/archive/"+r.sha;
+  links.append(archive);
+  detail.append(links);
+  card.append(row,detail);
+  return card;
+}
+
+async function applySearch(start=0) {
+  offset = start;
+  $("search-error").hidden = true;
+  if (!local) {
+    const term = normalize(query.value);
+    const words = term ? term.split(/\s+/) : [];
+    let count = 0;
+    for (const {card, date, text} of preview) {
+      card.hidden = (country.value && card.dataset.country !== country.value) ||
+        (kind.value && card.dataset.kind !== kind.value) || (on.value && date !== on.value) ||
+        !words.every(word => text.includes(word));
+      if (card.hidden) card.open = false;
+      else count++;
+    }
+    markResults(count,count,"Показано "+count+" из "+preview.length);
+    return;
+  }
+  if (request) request.abort();
+  const controller = new AbortController();
+  request = controller;
+  const params = new URLSearchParams({q:query.value,country:countries[country.value] || "",kind:kind.value,
+    on:on.value,limit:String(pageSize),offset:String(offset)});
+  $("status").textContent = "Поиск в локальной базе…";
+  try {
+    const response = await fetch("/api/search?"+params,{signal:controller.signal,cache:"no-store"});
+    const data = await response.json();
+    if (!response.ok) throw Error(data.error || "Ошибка локальной базы");
+    if (controller !== request) return;
+    $("list").querySelectorAll("details").forEach(card => card.remove());
+    $("list").append(...data.items.map(cardFor));
+    const count = data.items.length;
+    markResults(count,data.total,count ? (offset+1)+"–"+(offset+count)+" из "+data.total : "Найдено 0");
+  } catch (error) {
+    if (controller !== request || error.name === "AbortError") return;
+    for (const id of ["list","empty","pager"]) $(id).hidden = true;
+    $("clear").hidden = false;
+    $("status").textContent = "";
+    $("search-error").textContent = "Поиск не выполнен. "+error.message;
+    $("search-error").hidden = false;
+  }
 }
 
 function resetSearch() {
   form.reset();
-  country.value = "";
-  kind.value = "";
-  for (const { card } of entries) card.open = false;
+  country.value = kind.value = on.value = "";
+  preview.forEach(({card}) => {card.open = false;});
   applySearch();
   query.focus();
 }
 
-form.addEventListener("submit", event => {
-  event.preventDefault();
-  applySearch();
-});
-query.addEventListener("input", () => {
-  if (!query.value) applySearch();
-});
-country.addEventListener("change", applySearch);
-kind.addEventListener("change", applySearch);
-for (const button of document.querySelectorAll("[data-query]")) {
-  button.addEventListener("click", () => {
-    query.value = button.dataset.query;
-    applySearch();
-  });
+async function showAbout() {
+  $("about").showModal();
+  if (!local) return;
+  const panel = $("coverage");
+  panel.textContent = "Чтение журнала источников…";
+  try {
+    const response = await fetch("/api/coverage",{cache:"no-store"});
+    if (!response.ok) throw Error();
+    const streams = await response.json();
+    panel.replaceChildren(el("p","В поиске доступны сохранённые записи. Дата в списке — публикация, при её отсутствии — дата события. Покрытие указано для последней попытки каждого потока."));
+    const states = {complete:"Обработана заданная выборка",partial:"Частично",unavailable:"Недоступно",
+      interrupted:"Сбор прерван",running:"Идёт загрузка",unobserved:"Нет загрузок"};
+    for (const s of streams) {
+      panel.append(el("h3",labels[s.country]+" · "+(s.kind==="trial" ? "Исследования" : "Регистрация")),
+        el("p",[states[s.status],s.scope,s.records != null && "Записей в срезе: "+s.records,s.note,s.last_available && "Последняя доступная загрузка "+s.last_available].filter(Boolean).join(" · ")));
+    }
+  } catch {
+    panel.textContent = "Не удалось прочитать локальный журнал.";
+  }
 }
-clear.addEventListener("click", resetSearch);
-document.querySelector("#reset").addEventListener("click", resetSearch);
-document.querySelector("#open-about").addEventListener("click", () => about.showModal());
+
+form.addEventListener("submit", e => {e.preventDefault(); applySearch();});
+query.addEventListener("input", () => {if (!query.value) applySearch();});
+for (const field of [country,kind,on]) field.addEventListener("change", () => applySearch());
+for (const button of document.querySelectorAll("[data-query]")) {
+  button.addEventListener("click", () => {query.value = button.dataset.query; applySearch();});
+}
+$("clear").addEventListener("click",resetSearch);
+$("reset").addEventListener("click",resetSearch);
+$("prev").addEventListener("click",() => applySearch(Math.max(0,offset-pageSize)));
+$("next").addEventListener("click",() => applySearch(offset+pageSize));
+$("open-about").addEventListener("click",showAbout);
+if (!local && location.protocol === "file:") $("local-entry").hidden = false;
+if (local) {
+  $("empty").querySelector("strong").textContent = "В каталоге совпадений нет";
+  $("reset").textContent = "Показать весь каталог";
+  $("about-title").textContent = "Источники и охват";
+  $("open-about").lastChild.textContent = "Источники и охват";
+  $("historical-about").hidden = true;
+  $("coverage").hidden = false;
+  $("date-column").textContent = "Дата";
+}
 applySearch();
