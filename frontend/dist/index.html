@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>Фармрадар · Поиск молекул</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="search.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-radar" viewBox="0 0 24 24"><path d="M20.2 15.8a9 9 0 1 1-9.8-12.7M16.8 15.3a5.7 5.7 0 1 1-6.3-8.8M12 12l8-8"/><circle cx="12" cy="12" r="1.1" fill="currentColor"/><circle cx="18.8" cy="10.4" r="1.1" fill="currentColor"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.4 15.4 5 5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3.5 12h17"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 7h10m4 0h4M3 17h4m4 0h10"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+    <symbol id="i-pill" viewBox="0 0 24 24"><path d="m8.6 5.2-3.4 3.4a6.5 6.5 0 0 0 9.2 9.2l3.4-3.4a6.5 6.5 0 0 0-9.2-9.2Z" transform="rotate(90 12 12)"/><path d="m8 8 8 8"/></symbol>
+    <symbol id="i-trial" viewBox="0 0 24 24"><path d="M8 3h8m-6 0v6l-5.5 9.3A1.8 1.8 0 0 0 6 21h12a1.8 1.8 0 0 0 1.5-2.7L14 9V3M8 15h8"/></symbol>
+  </svg>
+
+  <header class="top"><div class="wrap bar">
+    <a class="brand" href="./index.html" aria-label="Фармрадар, главная"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-radar"/></svg></span>Фармрадар</a>
+    <button id="open-about" class="text-button" type="button"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>О выпуске</button>
+  </div></header>
+
+  <main class="wrap">
+    <section class="hero" aria-labelledby="page-title">
+      <div class="radar" aria-hidden="true"><i class="beam"></i><i class="ring r1"></i><i class="ring r2"></i><i class="ring r3"></i><i class="ring r4"></i><i class="blip b1"></i><i class="blip b2"></i><i class="blip b3"></i><i class="origin"></i></div>
+      <div class="hero-inner">
+        <h1 id="page-title">Поиск молекул</h1>
+        <p class="intro">Клинические исследования и регистрационные события<br class="wide-break"> в США, Японии и Китае.</p>
+        <label for="query" class="sr-only search-label">Молекула, заболевание или номер исследования</label>
+        <form id="search" role="search">
+          <svg class="icon search-icon" aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="query" type="search" placeholder="Молекула, заболевание или номер исследования" enterkeyhint="search" autocomplete="off">
+          <button class="primary" type="submit">Найти</button>
+        </form>
+        <div class="examples"><span>Например</span><button type="button" data-query="Даролутамид">Даролутамид</button><button type="button" data-query="NCT04898634">NCT04898634</button></div>
+      </div>
+    </section>
+
+    <section class="results" aria-labelledby="results-title">
+      <div class="results-head">
+        <div><p class="edition">Исторический выпуск · Июнь 2025</p><h2 id="results-title">События выпуска</h2></div>
+        <div class="filters">
+          <label class="select"><span class="sr-only">Страна</span><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><select id="country"><option value="">Все страны</option><option>США</option><option>Япония</option><option>Китай</option></select><svg class="icon caret" aria-hidden="true"><use href="#i-chevron"/></svg></label>
+          <label class="select"><span class="sr-only">Тип события</span><svg class="icon" aria-hidden="true"><use href="#i-filter"/></svg><select id="kind"><option value="">Все события</option><option value="registration">Регистрация</option><option value="trial">Исследование</option></select><svg class="icon caret" aria-hidden="true"><use href="#i-chevron"/></svg></label>
+        </div>
+      </div>
+      <div id="list">
+        <div class="columns list-head" aria-hidden="true"><span>Молекула</span><span>Событие</span><span>Страна</span><span>Публикация</span></div>
+
+        <details data-country="Япония" data-kind="registration" data-alias="болезнь фон Гиппеля Линдау рак почки почечно-клеточный рак Япония JP">
+          <summary class="columns"><span class="molecule"><span class="glyph"><svg class="icon" aria-hidden="true"><use href="#i-pill"/></svg></span><span><strong>Белзутифан</strong><small lang="en">Belzutifan</small></span></span><span class="tag">Регистрация</span><span class="country">Япония</span><time datetime="2025-06-24">24 июня</time><svg class="icon more" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <div class="dossier"><h3>Что изменилось</h3><p>Держатель регистрации сообщил об одобрении в Японии для двух групп пациентов — с опухолями при болезни фон Гиппеля — Линдау и с указанной в решении формой почечно-клеточного рака после предшествующего лечения.</p><h3>Действие для директора</h3><p>Наблюдать за двумя показаниями отдельно. При дальнейшем отборе оценить спрос в РФ для каждой группы.</p><a href="https://www.msd.co.jp/news/product-news-20250624-2/">Сообщение MSD Japan</a></div>
+        </details>
+
+        <details data-country="Китай" data-kind="registration" data-alias="прусоглиптин сахарный диабет 2 типа Китай CN">
+          <summary class="columns"><span class="molecule"><span class="glyph"><svg class="icon" aria-hidden="true"><use href="#i-pill"/></svg></span><span><strong lang="en">Prusogliptin</strong><small>Диабет 2-го типа</small></span></span><span class="tag">Регистрация · повтор</span><span class="country">Китай</span><time datetime="2025-06-11">11 июня</time><svg class="icon more" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <div class="dossier"><h3>Что изменилось</h3><p>NMPA опубликовало англоязычное сообщение об одобрении таблеток. Заявитель уже сообщил об одобрении 13 января. Точная дата самого решения в этих двух материалах не установлена.</p><h3>Действие для директора</h3><p>Сохранить прежнее действие и приложить июньское подтверждение к известному событию. Основание — правило П6 о повторной публикации.</p><div class="sources"><a href="https://english.nmpa.gov.cn/2025-06/11/c_1101533.htm">Сообщение NMPA</a><a href="https://www.hkexnews.hk/listedco/listconews/sehk/2025/0113/2025011300586_c.pdf">Январское раскрытие CSPC</a></div></div>
+        </details>
+
+        <details data-country="США" data-kind="registration" data-alias="рак предстательной железы рак простаты РПЖ США US Nubeqa">
+          <summary class="columns"><span class="molecule"><span class="glyph"><svg class="icon" aria-hidden="true"><use href="#i-pill"/></svg></span><span><strong>Даролутамид</strong><small lang="en">Darolutamide</small></span></span><span class="tag">Регистрация</span><span class="country">США</span><time datetime="2025-06-03">3 июня</time><svg class="icon more" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <div class="dossier"><h3>Что изменилось</h3><p>FDA сообщило о расширении показания при метастатическом кастрационно-чувствительном раке предстательной железы. Клиническое основание в досье — исследование ARANOTE.</p><h3>Действие для директора</h3><p>Уточнить у технолога совместимость участка с таблетированной формой. Если участок подходит, проверить окно прав и регистрации в РФ. Основание — правило П4, профиль участка в выпуске отсутствует.</p><a href="https://www.fda.gov/drugs/cancer-approvals/fda-approves-darolutamide-metastatic-castration-sensitive-prostate-cancer">Решение FDA</a></div>
+        </details>
+
+        <details data-country="США" data-kind="trial" data-alias="рак предстательной железы рак простаты РПЖ исследование I фаза США US">
+          <summary class="columns"><span class="molecule"><span class="glyph trial"><svg class="icon" aria-hidden="true"><use href="#i-trial"/></svg></span><span><strong>Пасритамиг</strong><small lang="en">Pasritamig</small></span></span><span class="tag trial">КИ · I фаза</span><span class="country">США</span><time datetime="2025-06-01">1 июня</time><svg class="icon more" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <div class="dossier"><h3>Что изменилось</h3><p>Опубликованы результаты исследования I фазы NCT04898634 с участием центров в США. В исследование включали пациентов с метастатическим кастрационно-резистентным раком предстательной железы после предшествующей терапии.</p><h3>Действие для директора</h3><p>Наблюдать до появления сравнительных данных или запроса партнёра с объёмом и сроком. Основание — правило П3 для раннего клинического сигнала.</p><div class="sources"><a href="https://clinicaltrials.gov/study/NCT04898634">Запись ClinicalTrials.gov</a><a href="https://pubmed.ncbi.nlm.nih.gov/40450573/">Первичная публикация</a></div></div>
+        </details>
+      </div>
+      <div id="empty" hidden><strong>Совпадений в выпуске нет</strong><p>Попробуйте другое название или снимите фильтры.</p><button class="outline" id="reset" type="button">Показать весь выпуск</button></div>
+      <div class="list-foot"><span id="status" role="status" aria-live="polite">Показано 4 из 4</span><button type="button" id="clear" class="link-button" hidden>Сбросить поиск и фильтры</button></div>
+    </section>
+  </main>
+
+  <dialog id="about" aria-labelledby="about-title"><h2 id="about-title">О выпуске</h2><p>Поиск работает по четырём карточкам из исторического отчёта за июнь 2025 года. Три карточки описывают новые события. Китайская публикация подтверждает ранее известное одобрение.</p><p>Дата в списке относится к публикации. Выборка собрана вручную. Охват всех реестров за период не измерялся.</p><form method="dialog"><button class="primary">Закрыть</button></form></dialog>
+</body>
+</html>
