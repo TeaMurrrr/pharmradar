@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="1172"
+     viewBox="0 0 1220 1172" role="img" aria-labelledby="title desc" lang="ru">
+  <title id="title">От заболевания к действию директора по производству</title>
+  <desc id="desc">Пациент и его состояние определяют принадлежность к когорте.
+    Продукты входят в схему лечения. Исследование даёт результат для определённых
+    групп и исходов. Эти данные вместе с инструкцией позволяют оценить применимость
+    схемы. Для выбранного продукта, показания, территории и маршрута проверяются
+    права, спрос и возможности площадки. Спрос поступает на площадку, а возможные
+    отгрузки возвращаются в расчёт экономики. Действие директора связано с
+    проверенными входами, источниками и версией правила.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#47716b"/>
+    </marker>
+    <style>
+      text { font-family: "Source Sans 3", "DejaVu Sans", sans-serif; fill: #183836; }
+      .title { font-size: 37px; font-weight: 700; }
+      .subtitle { font-size: 19px; fill: #42605c; }
+      .section { font-size: 23px; font-weight: 700; }
+      .label { font-size: 20px; font-weight: 700; }
+      .body { font-size: 16px; }
+      .caption { font-size: 15px; fill: #42605c; }
+      .band { fill: #e2efeb; }
+      .card { fill: #fff; stroke: #9fb7b2; stroke-width: 1.5; }
+      .clinical { fill: #edf5f2; stroke: #77a69a; stroke-width: 1.5; }
+      .option { fill: #193e3c; }
+      .inverse { fill: #fff; }
+      .input { fill: #faf3e7; stroke: #c9b68d; stroke-width: 1.5; }
+      .edge, .branch { fill: none; stroke: #47716b; stroke-width: 2; }
+      .edge { marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect width="1220" height="1172" fill="#fafbf8"/>
+  <text x="44" y="57" class="title">От заболевания к действию директора</text>
+  <text x="46" y="90" class="subtitle">Логическая схема Фармрадара для оценки производственного варианта</text>
+
+  <rect x="44" y="117" width="1132" height="77" rx="10" class="band"/>
+  <text x="64" y="147" class="label">01–02 · Откуда известно об изменении</text>
+  <text x="64" y="176" class="body">Запрос и охват → срез → версия документа → подтверждённая связь с событием, протоколом или решением регулятора.</text>
+
+  <text x="44" y="243" class="section">Для какой группы пациентов есть основания рассматривать схему?</text>
+
+  <rect x="44" y="266" width="364" height="91" rx="9" class="card"/>
+  <text x="63" y="296" class="label">Пациент и заболевание</text>
+  <text x="63" y="322" class="body">Состояние, стадия, анамнез,</text>
+  <text x="63" y="343" class="body">линия терапии, биомаркер</text>
+  <rect x="428" y="266" width="364" height="91" rx="9" class="card"/>
+  <text x="447" y="296" class="label">Лекарственный продукт</text>
+  <text x="447" y="322" class="body">Тип и состав продукта, форма,</text>
+  <text x="447" y="343" class="body">дозировка и фасовка</text>
+  <rect x="812" y="266" width="364" height="91" rx="9" class="card"/>
+  <text x="831" y="296" class="label">Протокол исследования</text>
+  <text x="831" y="322" class="body">Критерии отбора, группы, схемы,</text>
+  <text x="831" y="343" class="body">компаратор и дизайн сравнения</text>
+
+  <path d="M98 357 V400" class="edge"/>
+  <text x="111" y="384" class="caption">отбор по критериям</text>
+  <path d="M482 357 V400" class="edge"/>
+  <text x="495" y="384" class="caption">входит как компонент</text>
+  <path d="M866 357 V400" class="edge"/>
+  <text x="879" y="384" class="caption">анализ данных групп</text>
+
+  <rect x="44" y="402" width="364" height="94" rx="9" class="clinical"/>
+  <text x="63" y="433" class="label">04 · Когорта пациентов</text>
+  <text x="63" y="459" class="body">Критерии группы, новые пациенты,</text>
+  <text x="63" y="481" class="body">переходы и продолжающие лечение</text>
+  <rect x="428" y="402" width="364" height="94" rx="9" class="clinical"/>
+  <text x="447" y="433" class="label">02 · Схема лечения</text>
+  <text x="447" y="459" class="body">Вмешательство и фон, дозы,</text>
+  <text x="447" y="481" class="body">последовательность и длительность</text>
+  <rect x="812" y="402" width="364" height="94" rx="9" class="clinical"/>
+  <text x="831" y="433" class="label">03 · Клинический результат</text>
+  <text x="831" y="459" class="body">Эффективность и безопасность,</text>
+  <text x="831" y="481" class="body">исход, знаменатель и дата анализа</text>
+
+  <path d="M226 496 V519 H994 V496 M610 496 V519" class="branch"/>
+  <path d="M610 519 V540" class="edge"/>
+  <rect x="160" y="542" width="900" height="78" rx="10" class="clinical"/>
+  <text x="610" y="574" text-anchor="middle" class="section">Применимость схемы для выбранной когорты</text>
+  <text x="610" y="602" text-anchor="middle" class="body">Испытание · инструкция · клинические рекомендации · финансирование · фактическая поставка</text>
+  <path d="M610 620 V649" class="edge"/>
+
+  <rect x="160" y="651" width="900" height="86" rx="10" class="option"/>
+  <text x="610" y="686" text-anchor="middle" class="section inverse">Какой производственный вариант рассматривает компания?</text>
+  <text x="610" y="715" text-anchor="middle" class="body inverse">Продукт и форма × показание и когорта × территории × маршрут участия</text>
+  <path d="M610 737 V759 M199 759 H1017" class="branch"/>
+  <path d="M199 759 V784" class="edge"/>
+  <path d="M541 759 V784" class="edge"/>
+  <path d="M1017 759 V784" class="edge"/>
+
+  <rect x="44" y="786" width="310" height="140" rx="9" class="input"/>
+  <text x="63" y="818" class="label">05 · Права и допуск</text>
+  <text x="63" y="849" class="body">Патент и пункт формулы,</text>
+  <text x="63" y="873" class="body">лицензия, регистрация,</text>
+  <text x="63" y="897" class="body">территория и окно выхода</text>
+  <rect x="378" y="786" width="325" height="140" rx="9" class="input"/>
+  <text x="397" y="818" class="label">06 · Спрос и экономика</text>
+  <text x="397" y="849" class="body">Альтернативы, доступ, доли,</text>
+  <text x="397" y="873" class="body">расход по схеме, цена, затраты</text>
+  <text x="397" y="897" class="body">и достижимый вклад</text>
+  <rect x="858" y="786" width="318" height="140" rx="9" class="input"/>
+  <text x="877" y="818" class="label">07 · Производство</text>
+  <text x="877" y="849" class="body">Совместимость, заказ, сырьё,</text>
+  <text x="877" y="873" class="body">размер и готовность серии,</text>
+  <text x="877" y="897" class="body">свободные интервалы и запас</text>
+
+  <path d="M354 891 H375" class="edge"/>
+  <text x="780" y="825" text-anchor="middle" class="caption">спрос по месяцам</text>
+  <path d="M703 838 H855" class="edge"/>
+  <text x="780" y="879" text-anchor="middle" class="caption">отгрузки</text>
+  <path d="M858 891 H706" class="edge"/>
+  <path d="M199 926 V951 H1017 V926 M541 926 V951" class="branch"/>
+  <path d="M610 951 V975" class="edge"/>
+
+  <rect x="44" y="977" width="1132" height="149" rx="10" class="option"/>
+  <text x="66" y="1013" class="section inverse">08–09 · Какое действие предложить директору?</text>
+  <text x="66" y="1048" class="body inverse">Наблюдать · Уточнить один параметр · Начать предварительную проработку · Снизить приоритет маршрута</text>
+  <line x1="66" x2="1154" y1="1069" y2="1069" stroke="#59817b"/>
+  <text x="66" y="1101" class="body inverse">В карточке — событие, период и охват, главное основание, риск, адресат вопроса и условие пересмотра.</text>
+  <text x="46" y="1153" class="caption">Ранний сигнал, подтверждённый барьер или решающий пробел могут определить действие ещё до полного расчёта.</text>
+</svg>
