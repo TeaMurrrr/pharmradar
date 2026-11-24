@@ -112,20 +112,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path.path in ("/", "/index.html"):
                 html = (STATIC / "index.html").read_text()
-                # Один HTML служит автономным примером и экраном базы.
-                # На сервере убираем исторические карточки из разметки:
-                # браузер построит выдачу по ответу локального API.
+                # При работе с SQLite не отправляем даже шаблон учебного
+                # выпуска. Выдача строится только из результата локального API.
                 before, tail = html.split("<!-- historical cards -->", 1)
                 _, after = tail.split("<!-- end historical cards -->", 1)
                 html = (before + after).replace(
                     '<html lang="ru">', '<html lang="ru" data-store="sqlite">'
-                )
-                html = html.replace(
-                    "Исторический выпуск · Июнь 2025",
-                    "Локальный каталог SQLite",
-                )
-                html = html.replace(
-                    "Показано 4 из 4", "Поиск в локальном каталоге…"
                 )
                 return self.send_body(
                     html.encode(), "text/html; charset=utf-8"

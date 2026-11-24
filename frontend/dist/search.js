@@ -2,6 +2,13 @@
 
 const $ = (id) => document.getElementById(id);
 const local = document.documentElement.dataset.store === "sqlite";
+const demo = !local && new URLSearchParams(location.search).get("demo") === "1";
+if (demo) {
+  document.documentElement.dataset.demo = "";
+  $("catalog-mode").textContent = "Учебный выпуск · Июнь 2025";
+  const sample = $("historical-events");
+  sample.replaceWith(sample.content.cloneNode(true));
+}
 const form = $("search"), query = $("query"), country = $("country"), kind = $("kind");
 const sinceInput = $("since"), throughInput = $("through");
 const countries = {"США":"US", "Япония":"JP", "Китай":"CN"};
@@ -15,10 +22,10 @@ function normalize(text) {
     .replace(/[^\p{L}\p{N}]+/gu," ").trim();
 }
 
-// Для открытия через file:// карточки уже лежат в HTML. Индекс строится
-// один раз из тех же подписей и дат, которые видит читатель.
+// В явно открытом учебном выпуске в DOM попадают только четыре строки.
+// Описание остаётся внутри шаблона до открытия соответствующей строки.
 const preview = Array.from(document.querySelectorAll("#list details"), card => {
-  const fields = Array.from(card.querySelectorAll("strong, small, .tag, .country, .dossier p"), e => e.textContent);
+  const fields = Array.from(card.querySelectorAll("strong, small, .tag, .country"), e => e.textContent);
   const template = card.querySelector("template");
   card.addEventListener("toggle", () => {
     if (card.open && template.isConnected) template.replaceWith(template.content.cloneNode(true));
@@ -29,7 +36,7 @@ const preview = Array.from(document.querySelectorAll("#list details"), card => {
 
 function markResults(count, matched, status) {
   const filtered = query.value.trim() || country.value || kind.value || sinceInput.value || throughInput.value;
-  $("results-title").textContent = filtered ? "Результаты поиска" : local ? "Локальный каталог" : "События выпуска";
+  $("results-title").textContent = filtered ? "Результаты поиска" : local ? "События" : "События учебного выпуска";
   $("list").hidden = count === 0;
   $("empty").hidden = count !== 0;
   $("status").textContent = status;
@@ -59,11 +66,9 @@ function icon(name, cls="icon") {
 function cardFor(r) {
   const card = el("details"), row = el("summary","","columns"), name = el("span","","molecule");
   const trial = r.kind === "trial";
-  const glyph = el("span","",trial ? "glyph trial" : "glyph");
-  glyph.append(icon(trial ? "trial" : "pill"));
-  const title = el("span");
-  title.append(el("strong",r.molecule),el("small",r.subtitle || r.source));
-  name.append(glyph,title);
+  const identifier = r.study_id || r.subtitle;
+  const provenance = [r.source, identifier].filter(Boolean).join(" · ");
+  name.append(el("strong",r.molecule),el("small",provenance));
   const stamp = el("time",displayDay(r.date) || "Неизвестна");
   if (r.date) stamp.dateTime = r.date;
   stamp.title = r.published ? "Дата публикации" : "Дата события";
@@ -71,6 +76,18 @@ function cardFor(r) {
   dateCell.append(stamp);
   if (!r.published && r.event_date) dateCell.append(el("small","дата события"));
   row.append(name,el("span",r.type_label,trial ? "tag trial" : "tag"),el("span",labels[r.country],"country"),dateCell,icon("chevron","icon more"));
+  let expanded;
+  card.append(row);
+  card.addEventListener("toggle", () => {
+    if (!card.open || expanded) return;
+    expanded = eventDetails(r);
+    card.append(expanded.detail);
+    expanded.loadDetails();
+  });
+  return card;
+}
+
+function eventDetails(r) {
   const detail = el("div","","dossier");
   detail.append(el("h3","Запись источника"),el("p",[r.source, r.study_id, "Ключ "+r.key].filter(Boolean).join(" · ")));
   detail.append(el("p","Публикация — "+(displayDay(r.published) || "не указана")+". Событие — "+(displayDay(r.event_date) || "не указано")+
@@ -118,12 +135,8 @@ function cardFor(r) {
     }
   }
   button.addEventListener("click", loadDetails);
-  card.addEventListener("toggle", () => {
-    if (card.open) loadDetails();
-  });
   detail.append(links,button,report);
-  card.append(row,detail);
-  return card;
+  return {detail, loadDetails};
 }
 
 async function applySearch(start=0) {
@@ -343,7 +356,6 @@ $("reset").addEventListener("click",resetSearch);
 $("prev").addEventListener("click",() => applySearch(Math.max(0,offset-pageSize)));
 $("next").addEventListener("click",() => applySearch(offset+pageSize));
 $("open-about").addEventListener("click",showAbout);
-if (!local && location.protocol === "file:") $("local-entry").hidden = false;
 if (local) {
   $("empty").querySelector("strong").textContent = "В каталоге совпадений нет";
   $("reset").textContent = "Показать весь каталог";
@@ -354,4 +366,4 @@ if (local) {
   $("import-panel").hidden = false;
   $("date-column").textContent = "Дата";
 }
-applySearch();
+if (local || demo) applySearch();

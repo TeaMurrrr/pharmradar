@@ -16,6 +16,20 @@
 
 В формате базы версии 2 нет таблицы тел страниц. Индекс содержит только ключи, вещество, синонимы, показания, даты, тип и ссылки. Незавершённые страницы сохраняют эти же поля в `staged`. При первом `init` или `serve` прежняя база мигрирует, индексы перестраиваются и освобождённые страницы удаляются. При необходимости отката перед обновлением сделайте внешнюю резервную копию старого файла. Историческое содержание протокола можно восстановить только при наличии соответствующей версии у источника.
 
+### Что хранится в SQLite
+
+| Таблица | Поля и назначение |
+|---|---|
+| `versions` | `id`, `country`, `kind`, `source`, `source_key`, `fingerprint`, `molecule`, `study_id`, `display_date`, `metadata`. Поле `metadata` содержит `key`, `source`, `molecule`, `type_label`, `published`, `event_date`, `subtitle`, `study_id`, `aliases` и `links`. У ссылки хранятся подпись и URL |
+| `heads` | `country`, `kind`, `source`, `source_key`, `version_id`, `run_id`, `seq`. Указывает, какую версию записи показывать в каталоге |
+| `runs` | `id`, `country`, `kind`, `adapter`, `scope`, `started`, `finished`, `status`, `note`, `cursor`, `last_page`. Журнал загрузок и их покрытия |
+| `pages` | `run_id`, `seq`, `sha`, `request`, `retrieved`, `http_status`. Реквизиты страниц и SHA-256 ответа |
+| `observations` | `run_id`, `seq`, `version_id`. Связь версии со страницей и срезом |
+| `staged` | `run_id`, `seq`, `position`, `metadata`. Поисковые поля среза до публикации |
+| `terms` | `text` и `rowid`. Поисковый индекс FTS5, связанный с ID версии |
+
+Описание протокола, текст письма и клинические выводы загружаются отдельно от выдачи. [SQL-схема](../../pharmradar/blocks/monitoring/schema.sql)
+
 ### Операции оператора
 
 ```sh
