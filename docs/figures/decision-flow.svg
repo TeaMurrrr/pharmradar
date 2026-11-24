@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" lang="ru" role="img" aria-labelledby="title desc" width="1130" height="1193" viewBox="0 0 1130 1193">
+  <title id="title">Как выбирается одно действие</title>
+  <desc id="desc">Проверки идут сверху вниз. Утвердительный ответ завершает выбор. При точном повторе сохраняют прежнее действие. Иначе проверяют подтверждённый барьер, спорный сигнал, раннее наблюдение, решающий пробел и готовность к проработке.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#345d57"/>
+    </marker>
+    <style>
+      text { font-family: "DejaVu Sans", sans-serif; fill: #193a35; }
+      .title { font-size: 34px; font-weight: bold; }
+      .subtitle { font-size: 18px; fill: #425f58; }
+      .label { font-size: 19px; font-weight: bold; }
+      .detail { font-size: 16px; }
+      .small { font-size: 15px; fill: #426157; }
+      .branch { font-size: 16px; font-weight: bold; fill: #704717; }
+      .operation, .subroutine { fill: #f0f6f2; stroke: #578073; stroke-width: 1.7; }
+      .terminal { fill: #19463e; stroke: #19463e; }
+      .terminal-text { font-size: 17px; font-weight: bold; fill: white; }
+      .io { fill: #e7f0f6; stroke: #5f8196; stroke-width: 1.7; }
+      .condition { fill: #fff4db; stroke: #a77c39; stroke-width: 1.7; }
+      .flow { fill: none; stroke: #345d57; stroke-width: 2; marker-end: url(#arrow); }
+      .note-line { fill: none; stroke: #789486; stroke-width: 1.4; stroke-dasharray: 5 5; }
+      .bracket { fill: none; stroke: #789486; stroke-width: 1.4; }
+    </style>
+  </defs>
+  <rect width="1130" height="1193" fill="#fcfcf8"/>
+  <text x="38" y="52" text-anchor="start" class="title">Как выбирается одно действие</text>
+  <text x="40" y="84" text-anchor="start" class="subtitle">Подпрограмма блока 08 для одной когорты и одного производственного варианта.</text>
+  <path data-from="start" data-to="inputs" class="flow" d="M310 157V180"/>
+  <path data-from="inputs" data-to="repeat" class="flow" d="M310 239V262"/>
+  <path data-from="repeat" data-to="answer-repeat" data-answer="Да" class="flow" d="M528 316H575"/>
+  <path data-from="repeat" data-to="barrier" data-answer="Нет" class="flow" d="M310 369V387"/>
+  <path data-from="answer-repeat" data-to="join" d="M1038 316H1070" fill="none" stroke="#345d57" stroke-width="2"/>
+  <path data-from="barrier" data-to="answer-barrier" data-answer="Да" class="flow" d="M528 441H575"/>
+  <path data-from="barrier" data-to="conflict" data-answer="Нет" class="flow" d="M310 494V512"/>
+  <path data-from="answer-barrier" data-to="join" d="M1038 441H1070" fill="none" stroke="#345d57" stroke-width="2"/>
+  <path data-from="conflict" data-to="answer-conflict" data-answer="Да" class="flow" d="M528 566H575"/>
+  <path data-from="conflict" data-to="early" data-answer="Нет" class="flow" d="M310 619V637"/>
+  <path data-from="answer-conflict" data-to="join" d="M1038 566H1070" fill="none" stroke="#345d57" stroke-width="2"/>
+  <path data-from="early" data-to="answer-early" data-answer="Да" class="flow" d="M528 691H575"/>
+  <path data-from="early" data-to="gap" data-answer="Нет" class="flow" d="M310 744V762"/>
+  <path data-from="answer-early" data-to="join" d="M1038 691H1070" fill="none" stroke="#345d57" stroke-width="2"/>
+  <path data-from="gap" data-to="answer-gap" data-answer="Да" class="flow" d="M528 816H575"/>
+  <path data-from="gap" data-to="ready" data-answer="Нет" class="flow" d="M310 869V887"/>
+  <path data-from="answer-gap" data-to="join" d="M1038 816H1070" fill="none" stroke="#345d57" stroke-width="2"/>
+  <path data-from="ready" data-to="answer-ready" data-answer="Да" class="flow" d="M528 941H575"/>
+  <path data-from="answer-ready" data-to="join" d="M1038 941H1070" fill="none" stroke="#345d57" stroke-width="2"/>
+  <path class="flow" d="M1070 316V1072H814"/>
+  <path data-from="ready" data-to="fallback" data-answer="Нет" class="flow" d="M310 994V1035"/>
+  <path data-from="fallback" data-to="join" class="flow" d="M569 1072H808"/>
+  <path data-from="join" data-to="return" class="flow" d="M811 1072V1113"/>
+  <g id="start" data-kind="terminal">
+    <ellipse cx="310" cy="135" rx="117" ry="22" class="terminal"/>
+    <text x="310" y="141" text-anchor="middle" class="terminal-text">Начало выбора</text>
+  </g>
+  <g id="inputs" data-kind="io">
+    <polygon points="69,181 569,181 551,239 51,239" class="io"/>
+    <text x="310" y="204" text-anchor="middle" class="label">Прочитать факты и пробелы</text>
+    <text x="310" y="228" text-anchor="middle" class="detail">Вариант, прежнее действие, срок пересмотра</text>
+  </g>
+  <g id="repeat" data-kind="condition">
+    <polygon points="310,263 528,316 310,369 92,316" class="condition"/>
+    <text x="310" y="310" text-anchor="middle" class="detail">Точный повтор без</text>
+    <text x="310" y="334" text-anchor="middle" class="detail">основания для пересмотра?</text>
+  </g>
+  <g id="answer-repeat" data-kind="operation">
+    <rect x="576" y="285" width="462" height="62" class="operation"/>
+    <text x="807" y="322" text-anchor="middle" class="label">П6 · Сохранить прежнее действие</text>
+  </g>
+  <text x="552" y="304" text-anchor="middle" class="branch">Да</text>
+  <text x="335" y="384" text-anchor="middle" class="branch">Нет</text>
+  <g id="barrier" data-kind="condition">
+    <polygon points="310,388 528,441 310,494 92,441" class="condition"/>
+    <text x="310" y="435" text-anchor="middle" class="detail">Барьер для этого</text>
+    <text x="310" y="459" text-anchor="middle" class="detail">варианта подтверждён?</text>
+  </g>
+  <g id="answer-barrier" data-kind="operation">
+    <rect x="576" y="410" width="462" height="62" class="operation"/>
+    <text x="807" y="447" text-anchor="middle" class="label">П1 · Снизить приоритет</text>
+  </g>
+  <text x="552" y="429" text-anchor="middle" class="branch">Да</text>
+  <text x="335" y="509" text-anchor="middle" class="branch">Нет</text>
+  <g id="conflict" data-kind="condition">
+    <polygon points="310,513 528,566 310,619 92,566" class="condition"/>
+    <text x="310" y="560" text-anchor="middle" class="detail">Трактовка спорного факта</text>
+    <text x="310" y="584" text-anchor="middle" class="detail">меняет действие?</text>
+  </g>
+  <g id="answer-conflict" data-kind="operation">
+    <rect x="576" y="535" width="462" height="62" class="operation"/>
+    <text x="807" y="572" text-anchor="middle" class="label">П2 · Уточнить один параметр</text>
+  </g>
+  <text x="552" y="554" text-anchor="middle" class="branch">Да</text>
+  <text x="335" y="634" text-anchor="middle" class="branch">Нет</text>
+  <g id="early" data-kind="condition">
+    <polygon points="310,638 528,691 310,744 92,691" class="condition"/>
+    <text x="310" y="685" text-anchor="middle" class="detail">Только ранний сигнал</text>
+    <text x="310" y="709" text-anchor="middle" class="detail">без повода для проработки?</text>
+  </g>
+  <g id="answer-early" data-kind="operation">
+    <rect x="576" y="660" width="462" height="62" class="operation"/>
+    <text x="807" y="697" text-anchor="middle" class="label">П3 · Наблюдать до события</text>
+  </g>
+  <text x="552" y="679" text-anchor="middle" class="branch">Да</text>
+  <text x="335" y="759" text-anchor="middle" class="branch">Нет</text>
+  <g id="gap" data-kind="condition">
+    <polygon points="310,763 528,816 310,869 92,816" class="condition"/>
+    <text x="310" y="810" text-anchor="middle" class="detail">Остался решающий</text>
+    <text x="310" y="834" text-anchor="middle" class="detail">пробел в реализуемости?</text>
+  </g>
+  <g id="answer-gap" data-kind="operation">
+    <rect x="576" y="785" width="462" height="62" class="operation"/>
+    <text x="807" y="822" text-anchor="middle" class="label">П4 · Уточнить один параметр</text>
+  </g>
+  <text x="552" y="804" text-anchor="middle" class="branch">Да</text>
+  <text x="335" y="884" text-anchor="middle" class="branch">Нет</text>
+  <g id="ready" data-kind="condition">
+    <polygon points="310,888 528,941 310,994 92,941" class="condition"/>
+    <text x="310" y="935" text-anchor="middle" class="detail">Предварительные</text>
+    <text x="310" y="959" text-anchor="middle" class="detail">проверки пройдены?</text>
+  </g>
+  <g id="answer-ready" data-kind="operation">
+    <rect x="576" y="910" width="462" height="62" class="operation"/>
+    <text x="807" y="935" text-anchor="middle" class="label">П5 · Начать предварительную</text>
+    <text x="807" y="959" text-anchor="middle" class="detail">проработку варианта</text>
+  </g>
+  <text x="552" y="929" text-anchor="middle" class="branch">Да</text>
+  <g id="fallback" data-kind="operation">
+    <rect x="51" y="1036" width="518" height="72" class="operation"/>
+    <text x="310" y="1066" text-anchor="middle" class="label">П6 · Сохранить действие</text>
+    <text x="310" y="1090" text-anchor="middle" class="detail">Для нового объекта — наблюдать</text>
+  </g>
+  <text x="335" y="1027" text-anchor="middle" class="branch">Нет</text>
+  <g id="join" data-kind="merge">
+    <circle cx="811" cy="1072" r="3" fill="#345d57"/>
+  </g>
+  <g id="return" data-kind="terminal">
+    <ellipse cx="811" cy="1143" rx="213" ry="29" class="terminal"/>
+    <text x="811" y="1149" text-anchor="middle" class="terminal-text">Вернуть действие и правило</text>
+  </g>
+</svg>
