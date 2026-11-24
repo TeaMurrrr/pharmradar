@@ -15,6 +15,8 @@ from pharmradar.blocks.monitoring.catalog import (
     search,
 )
 from pharmradar.blocks.monitoring.periods import load_period
+from pharmradar.blocks.monitoring.repository import import_bundle
+from pharmradar.blocks.monitoring.sources import source_overview
 from pharmradar.database import ROOT, connect
 
 from .reports import load_report
@@ -49,7 +51,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         """Запустить догрузку по явному запросу локального интерфейса."""
-        if self.path != "/api/period":
+        if self.path not in ("/api/period", "/api/import"):
             return self.json({"error": "Команда не найдена"}, 404)
         # Только наша страница может инициировать запись и внешние GET
         # к реестрам. Обычный поиск и открытие ссылки остаются чтением.
@@ -67,9 +69,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"error": "Ожидается JSON"}, 415)
         try:
             size = int(self.headers.get("Content-Length", 0))
-            if not 0 < size <= 2048:
+            limit = 5_000_000 if self.path == "/api/import" else 2048
+            if not 0 < size <= limit:
                 raise ValueError("Некорректный размер запроса")
-            params = json.loads(self.rfile.read(size))
+            body = self.rfile.read(size)
+            if self.path == "/api/import":
+                return self.import_metadata(body)
+            params = json.loads(body)
             if not isinstance(params, dict) or params.keys() - {
                 "since",
                 "through",
@@ -93,6 +99,12 @@ class Handler(BaseHTTPRequestHandler):
             self.json({"error": str(error)}, 400)
         except sqlite3.Error:
             self.json({"error": "Локальная база недоступна"}, 503)
+
+    def import_metadata(self, body):
+        """Атомарно опубликовать поисковые поля разрешённой выгрузки."""
+        with closing(connect(self.server.db_path)) as db, db:
+            count = import_bundle(db, body, "browser.json")
+        return self.json({"records": count})
 
     def do_GET(self):
         """Открыть снимок локальной базы на время одного GET-запроса."""
@@ -186,6 +198,8 @@ class Handler(BaseHTTPRequestHandler):
                         if key in params:
                             params[key] = int(params[key])
                     return self.json(search(db, **params))
+                if path.path == "/api/sources":
+                    return self.json(source_overview(db))
                 if path.path == "/api/coverage":
                     return self.json(coverage(db))
             self.json({"error": "Запись не найдена"}, 404)

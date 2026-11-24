@@ -19,6 +19,10 @@ function normalize(text) {
 // один раз из тех же подписей и дат, которые видит читатель.
 const preview = Array.from(document.querySelectorAll("#list details"), card => {
   const fields = Array.from(card.querySelectorAll("strong, small, .tag, .country, .dossier p"), e => e.textContent);
+  const template = card.querySelector("template");
+  card.addEventListener("toggle", () => {
+    if (card.open && template.isConnected) template.replaceWith(template.content.cloneNode(true));
+  });
   const date = card.querySelector("time").dateTime;
   return {card, date, text:normalize([card.dataset.alias, ...fields, date, displayDay(date)].join(" "))};
 });
@@ -77,13 +81,17 @@ function cardFor(r) {
     a.href = source.url;
     links.append(a);
   }
-  // Открытие строки показывает реквизиты; только отдельное действие
-  // получает содержание. Ошибка оставляет доступными ссылки источника.
-  const button = el("button","Загрузить подробный отчёт","outline");
+  // Только раскрытие строки запрашивает содержание. Результат живёт
+  // в этой строке до следующего поиска. При ошибке доступен повтор.
+  let loaded = false;
+  const button = el("button","Повторить загрузку","outline");
+  button.hidden = true;
   button.type = "button";
-  const report = el("div");
+  const report = el("div","","event-report");
   report.setAttribute("aria-live","polite");
-  button.addEventListener("click", async () => {
+  async function loadDetails() {
+    if (loaded || button.disabled) return;
+    button.hidden = true;
     button.disabled = true;
     report.textContent = "Загружаем отчёт…";
     try {
@@ -101,13 +109,17 @@ function cardFor(r) {
         a.href = link.url;
         report.append(a,document.createElement("br"));
       }
-      button.hidden = true;
+      loaded = true;
     } catch (error) {
       report.textContent = error.message;
-      button.textContent = "Повторить загрузку отчёта";
+      button.hidden = false;
     } finally {
       button.disabled = false;
     }
+  }
+  button.addEventListener("click", loadDetails);
+  card.addEventListener("toggle", () => {
+    if (card.open) loadDetails();
   });
   detail.append(links,button,report);
   card.append(row,detail);
@@ -205,23 +217,58 @@ function resetSearch() {
 async function showAbout() {
   $("about").showModal();
   if (!local) return;
+  await showSources();
+}
+
+async function showSources() {
   const panel = $("coverage");
-  panel.textContent = "Чтение журнала источников…";
+  panel.textContent = "Читаем журнал источников…";
   try {
-    const response = await fetch("/api/coverage",{cache:"no-store"});
+    const response = await fetch("/api/sources", {cache:"no-store"});
     if (!response.ok) throw Error();
-    const streams = await response.json();
-    panel.replaceChildren(el("p","В поиске доступны сохранённые записи. Дата в списке — публикация, при её отсутствии — дата события. Покрытие указано для последней попытки каждого потока."));
-    const states = {complete:"Обработана заданная выборка",partial:"Частично",unavailable:"Недоступно",
-      interrupted:"Сбор прерван",running:"Идёт загрузка",restart_required:"Требуется повторная загрузка",unobserved:"Нет загрузок"};
-    for (const s of streams) {
-      panel.append(el("h3",labels[s.country]+" · "+(s.kind==="trial" ? "Исследования" : "Регистрация")),
-        el("p",[states[s.status],s.adapter === "manual-v1" ? s.scope : displayScope(s.scope),s.records != null && "Записей в срезе: "+s.records,s.note,s.last_available && "Последняя доступная загрузка "+displayTime(s.last_available)].filter(Boolean).join(" · ")));
+    const sources = await response.json();
+    const states = {complete:"Выборка обработана",partial:"Частичное покрытие",
+      unavailable:"Недоступно",interrupted:"Сбор прерван",running:"Идёт загрузка",
+      restart_required:"Требуется повтор"};
+    panel.replaceChildren();
+    for (const source of sources) {
+      const link = el("a",source.name);
+      link.href = source.url;
+      const title = el("h3");
+      title.append(link);
+      const mode = source.mode === "api" ? "API" : "Импорт выгрузки";
+      const latest = source.latest;
+      const status = latest ? states[latest.status] : "Нет отмеченных загрузок";
+      panel.append(title, el("p", [labels[source.country], mode, status,
+        latest && displayScope(latest.scope), latest && latest.note].filter(Boolean).join(" · ")));
     }
   } catch {
-    panel.textContent = "Не удалось прочитать локальный журнал.";
+    panel.textContent = "Не удалось прочитать журнал источников.";
   }
 }
+
+$("import-index").addEventListener("change", async event => {
+  const input = event.currentTarget;
+  const file = input.files[0];
+  if (!file) return;
+  const status = $("import-status");
+  input.disabled = true;
+  status.textContent = "Импортируем метаданные…";
+  try {
+    const response = await fetch("/api/import", {
+      method:"POST", headers:{"Content-Type":"application/json"}, body:file
+    });
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error);
+    status.textContent = "Обработано записей: " + result.records;
+    await Promise.all([showSources(), applySearch()]);
+  } catch (error) {
+    status.textContent = "Ошибка импорта. " + error.message;
+  } finally {
+    input.disabled = false;
+    input.value = "";
+  }
+});
 
 form.addEventListener("submit", e => {e.preventDefault(); applySearch();});
 query.addEventListener("input", () => {if (!query.value) applySearch();});
@@ -304,6 +351,7 @@ if (local) {
   $("open-about").lastChild.textContent = "Источники и охват";
   $("historical-about").hidden = true;
   $("coverage").hidden = false;
+  $("import-panel").hidden = false;
   $("date-column").textContent = "Дата";
 }
 applySearch();

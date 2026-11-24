@@ -166,3 +166,7 @@ dialog::backdrop { background: #172f4290; }
 #clear-period { font-size: .875rem; }
 
 #load-status:not(:empty) { flex-basis: 100%; color: var(--muted); font-size: .875rem; }
+
+.event-report p { white-space: pre-wrap; overflow-wrap: anywhere; }
+#coverage h3 { margin-top: .85rem; }
+#import-index { display: block; width: 100%; margin-top: .35rem; }

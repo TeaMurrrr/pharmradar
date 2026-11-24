@@ -2,14 +2,22 @@
 
 import json
 import re
-from datetime import timedelta
-from urllib.parse import urlencode
+from datetime import datetime, timedelta
+from urllib.parse import quote, urlencode
 
 from .records import day
 
 US_TRIALS = "ctgov-v2.1"
 US_REGISTRATION = "drugsfda-v1"
-ADAPTERS = {US_TRIALS: "trial", US_REGISTRATION: "registration"}
+US_CRL = "openfda-crl-v1"
+CRL_FILENAME = re.compile(r"[A-Za-z0-9_. -]+\.pdf", re.IGNORECASE)
+CRL_API = "https://api.fda.gov/transparency/crl.json"
+ADAPTERS = {
+    US_TRIALS: "trial",
+    US_REGISTRATION: "registration",
+    US_CRL: "registration",
+}
+
 PAGE_SIZE = 50
 
 
@@ -37,6 +45,23 @@ def request_url(adapter, start, until, cursor):
         if cursor:
             params["pageToken"] = cursor
         return "https://clinicaltrials.gov/api/v2/studies?" + urlencode(params)
+    if adapter == US_CRL:
+        # letter_date — строка MM/DD/YYYY, не пригодная для сравнения
+        # диапазоном. Отбираем годы, затем проверяем день каждой записи.
+        years = range(int(start[:4]), int(end[:4]) + 1)
+        query = " OR ".join(f'letter_year:"{year}"' for year in years)
+        return (
+            CRL_API
+            + "?"
+            + urlencode(
+                {
+                    "search": query,
+                    "limit": PAGE_SIZE,
+                    "skip": cursor or 0,
+                    "sort": "file_name:asc",
+                }
+            )
+        )
     first = start.replace("-", "")
     last = end.replace("-", "")
     params = {
@@ -183,3 +208,39 @@ def decode_page(adapter, body, status, cursor):
     if not rows and position < total:
         raise ValueError("openFDA вернул пустую промежуточную страницу")
     return obj, str(position) if position < total else None
+
+
+def crl_records(page, start, until):
+    """Индексировать подписанные письма по имени файла, без текста письма."""
+    for letter in page.get("results", []):
+        stamp = datetime.strptime(letter["letter_date"], "%m/%d/%Y")
+        event_date = stamp.date().isoformat()
+        if not start <= event_date < until:
+            continue
+        name = letter["file_name"]
+        if not CRL_FILENAME.fullmatch(name):
+            raise ValueError("FDA вернула неизвестный идентификатор письма")
+        number = str(letter.get("application_number") or "")
+        company = letter.get("company_name") or ""
+        yield dict(
+            key=name,
+            source="FDA Complete Response Letters",
+            molecule="Вещество не указано",
+            subtitle=number or name,
+            type_label="Письмо FDA (CRL)",
+            event_date=event_date,
+            aliases=[company, number],
+            links=[
+                dict(
+                    title="Письмо FDA (PDF)",
+                    url="https://download.open.fda.gov/crl/" + quote(name),
+                )
+            ],
+        )
+
+
+PARSERS = {
+    US_TRIALS: trial_records,
+    US_REGISTRATION: fda_records,
+    US_CRL: crl_records,
+}

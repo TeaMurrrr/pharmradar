@@ -6,7 +6,11 @@ from pathlib import Path
 from unittest.mock import Mock
 
 from pharmradar import collect, store, web
-from pharmradar.blocks.monitoring.adapters import US_REGISTRATION, US_TRIALS
+from pharmradar.blocks.monitoring.adapters import (
+    US_CRL,
+    US_REGISTRATION,
+    US_TRIALS,
+)
 from pharmradar.blocks.monitoring.catalog import search
 from pharmradar.blocks.monitoring.collection import sync
 from pharmradar.blocks.monitoring.periods import exclusive_end, load_period
@@ -81,8 +85,9 @@ class PeriodTests(unittest.TestCase):
             self.db, "03/06/2025", "05/06/2025", collector=failing
         )
         self.assertEqual(result["errors"][0]["source"], US_REGISTRATION)
-        failing.assert_called_once_with(
-            self.db, US_REGISTRATION, "2025-06-03", "2025-06-06"
+        self.assertEqual(
+            [call.args[1] for call in failing.call_args_list],
+            [US_REGISTRATION, US_CRL],
         )
 
     def test_existing_python_imports_reach_new_packages(self):

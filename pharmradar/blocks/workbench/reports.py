@@ -5,7 +5,13 @@ import json
 import re
 from urllib.parse import urlencode, urlsplit
 
-from pharmradar.blocks.monitoring.adapters import US_REGISTRATION, US_TRIALS
+from pharmradar.blocks.monitoring.adapters import (
+    CRL_API,
+    CRL_FILENAME,
+    US_CRL,
+    US_REGISTRATION,
+    US_TRIALS,
+)
 from pharmradar.blocks.monitoring.collection import fetch
 from pharmradar.database import DEMO, DEMO_INDEX
 
@@ -103,6 +109,24 @@ def fda_report(record, download):
     raise ValueError("Действие с указанными реквизитами не найдено у FDA")
 
 
+def crl_report(record, download):
+    """Показать размеченный FDA текст ровно одного опубликованного письма."""
+    name = record["key"]
+    if not CRL_FILENAME.fullmatch(name):
+        raise ValueError("Неверное имя письма FDA")
+    params = urlencode({"search": f'file_name:"{name}"'})
+    body, _ = download(CRL_API + "?" + params)
+    for letter in json.loads(body).get("results", []):
+        if letter["file_name"] == name:
+            sections = [
+                ("Заявитель", letter.get("company_name")),
+                ("Дата подписания", day_label(record["event_date"])),
+                ("Текст письма FDA", letter.get("text")),
+            ]
+            return "Публичное письмо FDA (CRL)", sections, record["links"]
+    raise ValueError("FDA не вернула письмо с указанным именем")
+
+
 def load_report(record, download=fetch):
     """Вернуть отчёт в память HTTP-запроса, без записи на диск или в SQLite.
 
@@ -115,6 +139,8 @@ def load_report(record, download=fetch):
         origin, sections, links = trial_report(record, download)
     elif adapter == US_REGISTRATION:
         origin, sections, links = fda_report(record, download)
+    elif adapter == US_CRL:
+        origin, sections, links = crl_report(record, download)
     else:
         origin, sections, links = "Документ источника", [], record["links"]
         original = DEMO.read_bytes() if DEMO.is_file() else b""

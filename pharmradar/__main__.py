@@ -8,7 +8,7 @@ from contextlib import closing
 from http.client import HTTPException
 from pathlib import Path
 
-from .blocks.monitoring.adapters import US_REGISTRATION, US_TRIALS
+from .blocks.monitoring.adapters import US_CRL, US_REGISTRATION, US_TRIALS
 from .blocks.monitoring.catalog import (
     compare,
     coverage,
@@ -46,7 +46,7 @@ def _parse_args():
         "sync", help="обновить локальную базу из официальных API США"
     )
     collect.add_argument(
-        "--source", choices=["ctgov", "fda", "all"], default="all"
+        "--source", choices=["ctgov", "fda", "crl", "all"], default="all"
     )
     collect.add_argument(
         "--restart",
@@ -113,7 +113,11 @@ def main():
                 until = args.until
                 if args.to:
                     until = exclusive_end(args.to)
-                sources = {"ctgov": US_TRIALS, "fda": US_REGISTRATION}
+                sources = {
+                    "ctgov": US_TRIALS,
+                    "fda": US_REGISTRATION,
+                    "crl": US_CRL,
+                }
                 failed = False
                 for source in (
                     sources.values()

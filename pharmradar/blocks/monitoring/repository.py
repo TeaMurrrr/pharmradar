@@ -16,6 +16,7 @@ from .records import (
     required,
     stream_keys,
 )
+from .sources import SOURCES
 
 SCHEMA = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
 
@@ -144,10 +145,22 @@ def import_bundle(db, body, name):
         if coverage == "unavailable" and records:
             raise ValueError("Недоступный поток не может содержать записи")
         note = required(stream, "note")
-        rid = new_run(db, country, kind, "manual-v1", scope)
+        code = stream.get("source_code")
+        adapter = "manual-v1"
+        if code is not None:
+            if not isinstance(code, str) or code not in SOURCES:
+                raise ValueError("Неизвестный код источника")
+            if SOURCES[code][:2] != (country, kind):
+                raise ValueError("Страна и тип не соответствуют источнику")
+            adapter = "import:" + code
+        rid = new_run(db, country, kind, adapter, scope)
         save_page(db, rid, 1, body, name, None, None)
         run = db.execute("SELECT * FROM runs WHERE id=?", (rid,)).fetchone()
         for record in records:
+            if code is not None:
+                if not isinstance(record, dict):
+                    raise ValueError("Запись должна быть объектом")
+                record = {**record, "source": SOURCES[code][2]}
             observe(db, run, 1, record)
         db.execute(
             "UPDATE runs SET status=?,note=?,finished=? WHERE id=?",

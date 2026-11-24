@@ -9,11 +9,11 @@ from urllib.request import Request, urlopen
 
 from .adapters import (
     ADAPTERS,
+    PARSERS,
+    US_CRL,
     US_TRIALS,
     decode_page,
-    fda_records,
     request_url,
-    trial_records,
 )
 from .records import day, record_data
 from .repository import new_run, now, observe, save_page
@@ -104,7 +104,7 @@ def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
             rid = new_run(db, "US", kind, adapter, scope)
         run = db.execute("SELECT * FROM runs WHERE id=?", (rid,)).fetchone()
     seq, cursor = run["last_page"], run["cursor"]
-    parse = trial_records if adapter == US_TRIALS else fda_records
+    parse = PARSERS[adapter]
     try:
         while seq == 0 or cursor is not None:
             url = request_url(adapter, start, until, cursor)
@@ -170,6 +170,8 @@ def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
                 else "Действия в Drugs@FDA по дате статуса заявки. "
                 "Purple Book отдельно."
             )
+            if adapter == US_CRL:
+                note = "Публичные письма FDA по дате подписания."
             db.execute(
                 "UPDATE runs SET status='complete',note=?,finished=? "
                 "WHERE id=?",
