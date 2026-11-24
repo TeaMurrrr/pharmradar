@@ -1,0 +1,78 @@
+"""Выбор непокрытых интервалов для догрузки пользовательского периода."""
+
+from datetime import date, timedelta
+from http.client import HTTPException
+
+from .adapters import ADAPTERS
+from .collection import sync
+from .records import day
+
+
+def exclusive_end(last_day):
+    """Перевести последний календарный день в правую границу адаптера."""
+    last = day(last_day)
+    if last == date.max:
+        raise ValueError("Конец периода выходит за диапазон дат реестра")
+    return (last + timedelta(days=1)).isoformat()
+
+
+def missing_windows(db, adapter, start, until):
+    """Вычесть завершённые окна того же адаптера из интервала ISO.
+
+    Срез с нулём записей покрывает проверенные дни. Прерванные и ручные
+    выборки не доказывают полноту автоматической проверки этих дат.
+    """
+    rows = db.execute(
+        """SELECT DISTINCT scope FROM runs
+           WHERE adapter=? AND status='complete' ORDER BY scope""",
+        (adapter,),
+    )
+    cursor = start
+    for row in rows:
+        left, right = row["scope"].split("/")
+        if right <= cursor:
+            continue
+        if left >= until:
+            break
+        if cursor < left:
+            yield cursor, left
+        cursor = max(cursor, right)
+        if cursor >= until:
+            return
+    if cursor < until:
+        yield cursor, until
+
+
+def load_period(db, first, last, kind="", *, collector=sync):
+    """Заполнить пробелы обоих источников США или выбранного типа.
+
+    Один источник может завершиться неудачно. Сохраняем его ошибку
+    отдельно и продолжаем независимые источники. Следующий запуск
+    увидит завершённые окна и контрольные точки в том же журнале.
+    """
+    start, until = day(first).isoformat(), exclusive_end(last)
+    if start >= until:
+        raise ValueError("Дата окончания раньше даты начала")
+    if kind and kind not in ADAPTERS.values():
+        raise ValueError("Неизвестный тип события")
+
+    loaded, errors = [], []
+    for adapter, stream_kind in ADAPTERS.items():
+        if kind and kind != stream_kind:
+            continue
+        # Закрываем курсор SELECT до начала сетевых запросов и записи.
+        windows = list(missing_windows(db, adapter, start, until))
+        for left, right in windows:
+            try:
+                loaded.append(collector(db, adapter, left, right))
+            except (
+                OSError,
+                HTTPException,
+                ValueError,
+                RuntimeError,
+                KeyError,
+                TypeError,
+            ) as error:
+                errors.append({"source": adapter, "error": str(error)})
+                break
+    return {"runs": loaded, "errors": errors}

@@ -1,0 +1,192 @@
+"""Сетевые повторы, контрольные точки и атомарная публикация среза."""
+
+import json
+import time
+from email.utils import parsedate_to_datetime
+from http.client import HTTPException
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+from .adapters import (
+    ADAPTERS,
+    US_TRIALS,
+    decode_page,
+    fda_records,
+    request_url,
+    trial_records,
+)
+from .records import day, record_data
+from .repository import new_run, now, observe, save_page
+
+
+def fetch(url):
+    """Загрузить страницу с ограниченными повторами временных ошибок."""
+    request = Request(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "Pharmradar/0.1"},
+    )
+    for attempt in range(3):
+        delay = 2**attempt
+        try:
+            with urlopen(request, timeout=25) as response:
+                return response.read(), response.status
+        except HTTPError as exc:
+            # openFDA обозначает пустую выборку особым телом ответа 404.
+            # Сохраняем оригинал такого ответа как свидетельство проверки.
+            if exc.code == 404 and url.startswith("https://api.fda.gov/"):
+                body = exc.read()
+                if (
+                    json.loads(body)
+                    .get("error", {})
+                    .get("message", "")
+                    .lower()
+                    == "no matches found!"
+                ):
+                    return body, 404
+            if (exc.code != 429 and exc.code < 500) or attempt == 2:
+                raise
+            # Retry-After бывает числом секунд или датой HTTP.
+            # Длинное ожидание переносим на следующий запуск оператора.
+            retry = exc.headers.get("Retry-After")
+            if retry:
+                try:
+                    delay = (
+                        int(retry)
+                        if retry.isdigit()
+                        else parsedate_to_datetime(retry).timestamp()
+                        - time.time()
+                    )
+                except (ValueError, TypeError, OverflowError):
+                    pass
+                if delay > 60:
+                    raise RuntimeError(
+                        f"Источник запросил повтор через {int(delay)} с"
+                    ) from exc
+        except (URLError, OSError, HTTPException):
+            if attempt == 2:
+                raise
+        time.sleep(max(0, delay))
+
+
+def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
+    """Сохранить страницы, затем опубликовать весь проверенный срез.
+
+    Во время сетевого запроса соединение не держит блокировку записи.
+    Короткие транзакции фиксируют курсор, заключительная транзакция
+    одновременно меняет поисковый индекс и статус среза.
+    """
+    start, until = day(start).isoformat(), day(until).isoformat()
+    if start >= until:
+        raise ValueError("Конец периода должен быть позже начала")
+    kind = ADAPTERS[adapter]
+    scope = f"{start}/{until}"
+    # Для возобновления нужны та же версия адаптера и те же границы.
+    # Завершённому проходу соответствует собственный неизменяемый срез.
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        run = db.execute(
+            """SELECT * FROM runs WHERE adapter=? AND scope=?
+               ORDER BY id DESC LIMIT 1""",
+            (adapter, scope),
+        ).fetchone()
+        if (
+            not restart
+            and run
+            and run["status"] in ("unavailable", "interrupted", "running")
+        ):
+            rid = run["id"]
+            db.execute(
+                "UPDATE runs SET status='running',finished=NULL,note='' "
+                "WHERE id=?",
+                (rid,),
+            )
+        else:
+            rid = new_run(db, "US", kind, adapter, scope)
+        run = db.execute("SELECT * FROM runs WHERE id=?", (rid,)).fetchone()
+    seq, cursor = run["last_page"], run["cursor"]
+    parse = trial_records if adapter == US_TRIALS else fda_records
+    try:
+        while seq == 0 or cursor is not None:
+            url = request_url(adapter, start, until, cursor)
+            body, code = downloader(url)
+            page, next_cursor = decode_page(adapter, body, code, cursor)
+            # Если изменилась структура ответа, следующий запуск
+            # должен снова получить проблемную страницу с тем же курсором.
+            for record in parse(page, start, until):
+                record_data(record)
+            if next_cursor == cursor and next_cursor is not None:
+                raise ValueError("Источник повторил маркер страницы")
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                # Пока выполнялся HTTP-запрос, другой процесс мог
+                # продвинуть курсор. Повторно сверяем его под блокировкой.
+                current = db.execute(
+                    "SELECT * FROM runs WHERE id=?", (rid,)
+                ).fetchone()
+                if (
+                    current["status"] != "running"
+                    or current["last_page"] != seq
+                ):
+                    raise RuntimeError(
+                        "Этот сбор уже продолжил другой процесс"
+                    )
+                if db.execute(
+                    "SELECT 1 FROM pages WHERE run_id=? AND request=?",
+                    (rid, url),
+                ).fetchone():
+                    raise ValueError("Источник зациклил пагинацию")
+                save_page(db, rid, seq + 1, body, url, code, next_cursor)
+            seq, cursor = seq + 1, next_cursor
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            run = db.execute(
+                "SELECT * FROM runs WHERE id=?", (rid,)
+            ).fetchone()
+            if run["status"] == "complete":
+                return rid
+            for p in db.execute(
+                """SELECT p.seq, b.body
+                   FROM pages p JOIN blobs b USING(sha)
+                   WHERE run_id=? ORDER BY seq""",
+                (rid,),
+            ):
+                obj = json.loads(p["body"])
+                for record in parse(obj, start, until):
+                    observe(db, run, p["seq"], record)
+            note = (
+                "Обновления протоколов с центром в США, "
+                "лекарственными/биологическими вмешательствами "
+                "и ранней, неуказанной или неприменимой фазой."
+                if adapter == US_TRIALS
+                else "Действия в Drugs@FDA по дате статуса заявки. "
+                "Purple Book отдельно."
+            )
+            db.execute(
+                "UPDATE runs SET status='complete',note=?,finished=? "
+                "WHERE id=?",
+                (note, now(), rid),
+            )
+        return rid
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        OSError,
+        HTTPException,
+        RuntimeError,
+    ) as err:
+        # Отмечаем ошибку только на своей контрольной точке. Если другой
+        # процесс продвинулся, его состояние остаётся актуальным.
+        with db:
+            db.execute(
+                """UPDATE runs SET status=?,finished=?,note=?
+                   WHERE id=? AND status='running' AND last_page=?""",
+                (
+                    "interrupted" if seq else "unavailable",
+                    now(),
+                    str(err),
+                    rid,
+                    seq,
+                ),
+            )
+        raise

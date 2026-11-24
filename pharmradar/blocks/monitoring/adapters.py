@@ -1,0 +1,200 @@
+"""Контракты ClinicalTrials.gov и Drugs@FDA, от запроса до исходной записи."""
+
+import json
+import re
+from datetime import timedelta
+from urllib.parse import urlencode
+
+from .records import day
+
+US_TRIALS = "ctgov-v2.1"
+US_REGISTRATION = "drugsfda-v1"
+ADAPTERS = {US_TRIALS: "trial", US_REGISTRATION: "registration"}
+PAGE_SIZE = 50
+
+
+def request_url(adapter, start, until, cursor):
+    """Построить запрос к реестру для полуоткрытого окна [start, until)."""
+    # Оба реестра принимают включительную правую границу. Вычитание
+    # суток позволяет стыковать соседние окна без повторения даты.
+    end = (day(until) - timedelta(days=1)).isoformat()
+    if adapter == US_TRIALS:
+        fields = (
+            "NCTId,BriefTitle,OverallStatus,LastUpdatePostDate,Phase,"
+            "Condition,InterventionType,InterventionName,"
+            "InterventionOtherName,LocationCountry"
+        )
+        params = {
+            "filter.advanced": (
+                f"AREA[LastUpdatePostDate]RANGE[{start}, {end}] AND "
+                'AREA[LocationCountry]"United States"'
+            ),
+            "pageSize": PAGE_SIZE,
+            "format": "json",
+            "fields": fields,
+            "sort": "LastUpdatePostDate:asc",
+        }
+        if cursor:
+            params["pageToken"] = cursor
+        return "https://clinicaltrials.gov/api/v2/studies?" + urlencode(params)
+    first = start.replace("-", "")
+    last = end.replace("-", "")
+    params = {
+        "search": f"submissions.submission_status_date:[{first} TO {last}]",
+        "sort": "application_number:asc",
+        "limit": PAGE_SIZE,
+        "skip": cursor or 0,
+    }
+    return "https://api.fda.gov/drug/drugsfda.json?" + urlencode(params)
+
+
+def trial_records(page, start, until):
+    """Отобрать ранние лекарственные протоколы с центром в США.
+
+    Страна относится к месту проведения. Источник различает публикации
+    версий одного протокола по дате последнего обновления.
+    """
+    for study in page["studies"]:
+        protocol = study["protocolSection"]
+        ident = protocol["identificationModule"]
+        locations = protocol.get("contactsLocationsModule", {}).get(
+            "locations", []
+        )
+        if not any(loc.get("country") == "United States" for loc in locations):
+            continue
+        phases = protocol.get("designModule", {}).get("phases", [])
+        # Совмещённая фаза проходит по любому раннему компоненту.
+        # Отсутствующую или неприменимую фазу оставляем для разбора.
+        if phases and not set(phases).intersection(
+            ("EARLY_PHASE1", "PHASE1", "PHASE2", "NA")
+        ):
+            continue
+        status = protocol["statusModule"]
+        posted = status["lastUpdatePostDateStruct"]["date"]
+        if not start <= posted < until:
+            continue
+        interventions = protocol.get("armsInterventionsModule", {}).get(
+            "interventions", []
+        )
+        drugs = [
+            i
+            for i in interventions
+            if i.get("type") in ("DRUG", "BIOLOGICAL") and i.get("name")
+        ]
+        if not drugs:
+            continue
+        # В протоколе перечислены все группы, включая сравнение.
+        # Порядок названий из реестра сохраняется при устранении повторов.
+        names = list(dict.fromkeys(i["name"] for i in drugs))
+        conditions = protocol.get("conditionsModule", {}).get("conditions", [])
+        nct = ident["nctId"]
+        phase = "/".join(phases) if phases else "не указана"
+        yield dict(
+            key=f"{nct}/{posted}",
+            source="ClinicalTrials.gov",
+            molecule=" / ".join(names),
+            study_id=nct,
+            published=posted,
+            event_date=None,
+            subtitle=nct,
+            type_label="КИ · " + phase,
+            aliases=[
+                *conditions,
+                *[a for i in drugs for a in i.get("otherNames", [])],
+            ],
+            summary=(
+                f"{ident['briefTitle']} · {status.get('overallStatus', '')}"
+                " · Обновление записи протокола. Названия вмешательств "
+                "взяты из реестра, включая возможные препараты сравнения."
+            ),
+            date_note=(
+                "Дата публикации версии записи. Клиническое событие "
+                "требует отдельной проверки."
+            ),
+            links=[
+                dict(
+                    title="Протокол " + nct,
+                    url=f"https://clinicaltrials.gov/study/{nct}",
+                )
+            ],
+        )
+
+
+def fda_records(page, start, until):
+    """Выделить отдельные регуляторные действия внутри заявки FDA.
+
+    Перечень веществ относится ко всей заявке. Дату статуса берём из
+    отдельной подачи, а поле даты публикации остаётся пустым.
+    """
+    for app in page.get("results", []):
+        number = app["application_number"]
+        products = app.get("products", [])
+        names = sorted(
+            {
+                i["name"]
+                for p in products
+                for i in p.get("active_ingredients", [])
+                if i.get("name")
+            }
+        )
+        brands = sorted(
+            {p["brand_name"] for p in products if p.get("brand_name")}
+        )
+        for s in app.get("submissions", []):
+            stamp = s.get("submission_status_date", "")
+            if not re.fullmatch(r"\d{8}", stamp):
+                continue
+            action_date = f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:]}"
+            if not start <= action_date < until:
+                continue
+            typ, seq, status = (
+                s["submission_type"],
+                s["submission_number"],
+                s["submission_status"],
+            )
+            url = "https://api.fda.gov/drug/drugsfda.json?" + urlencode(
+                {"search": f'application_number:"{number}"'}
+            )
+            label = {
+                "AP": "Одобрение FDA",
+                "TA": "Предварительное одобрение FDA",
+            }.get(status, "Действие FDA · " + status)
+            yield dict(
+                key="/".join((number, typ, seq, action_date)),
+                source="Drugs@FDA",
+                molecule=" / ".join(names) or "Вещество не указано",
+                study_id=None,
+                event_date=action_date,
+                published=None,
+                subtitle=number,
+                type_label=label,
+                aliases=brands,
+                summary=f"Заявка {number}, {typ} {seq}. Статус {status}. "
+                "Действующие вещества перечислены для заявки в целом. "
+                "Объём решения проверяется по документу FDA.",
+                date_note=(
+                    "Дата действия FDA. Дата публикации в выгрузке не указана."
+                ),
+                links=[dict(title="Запись Drugs@FDA · " + number, url=url)],
+            )
+
+
+def decode_page(adapter, body, status, cursor):
+    """Вернуть страницу и указатель продолжения в формате её источника."""
+    # ClinicalTrials.gov выдаёт непрозрачный pageToken, openFDA ждёт
+    # смещение на число уже прочитанных заявок. Сохраняем его как текст.
+    obj = json.loads(body)
+    if not isinstance(obj, dict):
+        raise ValueError("Источник вернул JSON неизвестного формата")
+    if adapter == US_TRIALS:
+        if not isinstance(obj.get("studies"), list):
+            raise ValueError("В ответе ClinicalTrials.gov нет списка studies")
+        return obj, obj.get("nextPageToken")
+    if status == 404 and obj.get("error", {}).get("code") == "NOT_FOUND":
+        return {"results": []}, None
+    rows = obj["results"]
+    total = int(obj["meta"]["results"]["total"])
+    position = int(cursor or 0) + len(rows)
+    if not rows and position < total:
+        raise ValueError("openFDA вернул пустую промежуточную страницу")
+    return obj, str(position) if position < total else None

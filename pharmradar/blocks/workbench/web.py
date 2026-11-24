@@ -1,0 +1,179 @@
+"""Локальный поиск и явная догрузка периода из рабочего места."""
+
+import json
+import re
+import sqlite3
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Lock
+from urllib.parse import parse_qs, urlsplit
+
+from pharmradar.blocks.monitoring.catalog import archive_body, coverage, search
+from pharmradar.blocks.monitoring.periods import load_period
+from pharmradar.database import ROOT, connect
+
+STATIC = ROOT / "frontend" / "dist"
+
+
+class Handler(BaseHTTPRequestHandler):
+    """Обслуживать файлы интерфейса, поиск, журнал и архив оригиналов."""
+
+    def send_body(self, body, mime, status=200, attachment=None):
+        """Отправить готовые байты карточки, JSON или скачиваемого файла."""
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if attachment:
+            self.send_header(
+                "Content-Disposition", f'attachment; filename="{attachment}"'
+            )
+        self.end_headers()
+        self.wfile.write(body)
+
+    def json(self, data, status=200):
+        """Сериализовать русскоязычный ответ API в UTF-8."""
+        self.send_body(
+            json.dumps(data, ensure_ascii=False).encode(),
+            "application/json; charset=utf-8",
+            status,
+        )
+
+    def do_POST(self):
+        """Запустить догрузку по явному запросу локального интерфейса."""
+        if self.path != "/api/period":
+            return self.json({"error": "Команда не найдена"}, 404)
+        # Только наша страница может инициировать запись и внешние GET
+        # к реестрам. Обычный поиск и открытие ссылки остаются чтением.
+        host = self.headers.get("Host", "")
+        allowed = {
+            f"{name}:{self.server.server_port}"
+            for name in ("localhost", "127.0.0.1")
+        }
+        if (
+            host not in allowed
+            or self.headers.get("Origin") != "http://" + host
+        ):
+            return self.json({"error": "Нужна локальная страница"}, 403)
+        if self.headers.get_content_type() != "application/json":
+            return self.json({"error": "Ожидается JSON"}, 415)
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+            if not 0 < size <= 2048:
+                raise ValueError("Некорректный размер запроса")
+            params = json.loads(self.rfile.read(size))
+            if not isinstance(params, dict) or params.keys() - {
+                "since",
+                "through",
+                "kind",
+            }:
+                raise ValueError("Неверные параметры периода")
+            if not self.server.period_lock.acquire(blocking=False):
+                return self.json({"error": "Догрузка уже выполняется"}, 409)
+            try:
+                with closing(connect(self.server.db_path)) as db:
+                    result = load_period(
+                        db,
+                        params.get("since"),
+                        params.get("through"),
+                        params.get("kind", ""),
+                    )
+            finally:
+                self.server.period_lock.release()
+            self.json(result)
+        except (ValueError, TypeError) as error:
+            self.json({"error": str(error)}, 400)
+        except sqlite3.Error:
+            self.json({"error": "Локальная база недоступна"}, 503)
+
+    def do_GET(self):
+        """Открыть снимок локальной базы на время одного GET-запроса."""
+        path = urlsplit(self.path)
+        try:
+            if path.path in ("/", "/index.html"):
+                html = (STATIC / "index.html").read_text()
+                # Один HTML служит автономным примером и экраном базы.
+                # На сервере убираем исторические карточки из разметки:
+                # браузер построит выдачу по ответу локального API.
+                before, tail = html.split("<!-- historical cards -->", 1)
+                _, after = tail.split("<!-- end historical cards -->", 1)
+                html = (before + after).replace(
+                    '<html lang="ru">', '<html lang="ru" data-store="sqlite">'
+                )
+                html = html.replace(
+                    "Исторический выпуск · Июнь 2025",
+                    "Локальный каталог SQLite",
+                )
+                html = html.replace(
+                    "Показано 4 из 4", "Поиск в локальном каталоге…"
+                )
+                return self.send_body(
+                    html.encode(), "text/html; charset=utf-8"
+                )
+            if path.path in ("/search.js", "/period.js", "/styles.css"):
+                mime = (
+                    "text/javascript"
+                    if path.path.endswith(".js")
+                    else "text/css"
+                )
+                return self.send_body(
+                    (STATIC / path.path[1:]).read_bytes(),
+                    mime + "; charset=utf-8",
+                )
+            # У потока HTTP своё соединение. Транзакция чтения удерживает
+            # один снимок, пока SQL получает количество и страницу выдачи.
+            with closing(connect(self.server.db_path, reader=True)) as db:
+                db.execute("BEGIN")
+                if path.path == "/api/search":
+                    params = {
+                        k: v[-1]
+                        for k, v in parse_qs(
+                            path.query, max_num_fields=12
+                        ).items()
+                    }
+                    if params.keys() - {
+                        "q",
+                        "country",
+                        "kind",
+                        "on",
+                        "since",
+                        "until",
+                        "through",
+                        "limit",
+                        "offset",
+                    }:
+                        raise ValueError("Неизвестный параметр поиска")
+                    for key in ("limit", "offset"):
+                        if key in params:
+                            params[key] = int(params[key])
+                    return self.json(search(db, **params))
+                if path.path == "/api/coverage":
+                    return self.json(coverage(db))
+                raw = re.fullmatch(r"/archive/([0-9a-f]{64})", path.path)
+                if raw:
+                    digest = raw[1]
+                    body = archive_body(db, digest)
+                    if body is not None:
+                        return self.send_body(
+                            body,
+                            "application/octet-stream",
+                            attachment=digest + ".json",
+                        )
+            self.json({"error": "Запись не найдена"}, 404)
+        except (ValueError, OverflowError) as e:
+            self.json({"error": str(e)}, 400)
+        except sqlite3.Error:
+            self.json({"error": "Локальная база недоступна"}, 503)
+
+
+def serve(db_path, port):
+    """Слушать указанный порт только на локальной машине."""
+    with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
+        server.db_path = db_path
+        server.period_lock = Lock()
+        print(
+            f"Фармрадар · http://127.0.0.1:{server.server_port}/ · {db_path}",
+            flush=True,
+        )
+        server.serve_forever()

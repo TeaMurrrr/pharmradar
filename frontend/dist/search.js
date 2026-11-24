@@ -2,7 +2,8 @@
 
 const $ = (id) => document.getElementById(id);
 const local = document.documentElement.dataset.store === "sqlite";
-const form = $("search"), query = $("query"), country = $("country"), kind = $("kind"), on = $("on");
+const form = $("search"), query = $("query"), country = $("country"), kind = $("kind");
+const sinceInput = $("since"), throughInput = $("through");
 const countries = {"США":"US", "Япония":"JP", "Китай":"CN"};
 const labels = Object.fromEntries(Object.entries(countries).map(([label, code]) => [code, label]));
 const pageSize = 50;
@@ -14,15 +15,16 @@ function normalize(text) {
     .replace(/[^\p{L}\p{N}]+/gu," ").trim();
 }
 
+// Для открытия через file:// карточки уже лежат в HTML. Индекс строится
+// один раз из тех же подписей и дат, которые видит читатель.
 const preview = Array.from(document.querySelectorAll("#list details"), card => {
   const fields = Array.from(card.querySelectorAll("strong, small, .tag, .country, .dossier p"), e => e.textContent);
   const date = card.querySelector("time").dateTime;
-  const ruDate = date.split("-").reverse().join(".");
-  return {card, date, text:normalize([card.dataset.alias, ...fields, date, ruDate].join(" "))};
+  return {card, date, text:normalize([card.dataset.alias, ...fields, date, displayDay(date)].join(" "))};
 });
 
 function markResults(count, matched, status) {
-  const filtered = query.value.trim() || country.value || kind.value || on.value;
+  const filtered = query.value.trim() || country.value || kind.value || sinceInput.value || throughInput.value;
   $("results-title").textContent = filtered ? "Результаты поиска" : local ? "Локальный каталог" : "События выпуска";
   $("list").hidden = count === 0;
   $("empty").hidden = count !== 0;
@@ -58,7 +60,7 @@ function cardFor(r) {
   const title = el("span");
   title.append(el("strong",r.molecule),el("small",r.subtitle || r.source));
   name.append(glyph,title);
-  const stamp = el("time",r.date || "Неизвестна");
+  const stamp = el("time",displayDay(r.date) || "Неизвестна");
   if (r.date) stamp.dateTime = r.date;
   stamp.title = r.published ? "Дата публикации" : "Дата события";
   const dateCell = el("span","","date-cell");
@@ -69,8 +71,8 @@ function cardFor(r) {
   detail.append(el("h3",r.molecule),el("p",r.summary));
   if (r.action) detail.append(el("h3","Действие из досье"),el("p",r.action));
   detail.append(el("h3","Запись источника"),el("p",[r.source, r.study_id, "Ключ "+r.key].filter(Boolean).join(" · ")));
-  detail.append(el("p","Публикация — "+(r.published || "не указана")+". Событие — "+(r.event_date || "не указано")+
-    ". Получено в каталог — "+r.retrieved+". "+r.date_note));
+  detail.append(el("p","Публикация — "+(displayDay(r.published) || "не указана")+". Событие — "+(displayDay(r.event_date) || "не указано")+
+    ". Получено в каталог — "+displayTime(r.retrieved)+". "+r.date_note));
   const links = el("div","","sources");
   for (const source of r.links) {
     const a = el("a",source.title);
@@ -88,13 +90,49 @@ function cardFor(r) {
 async function applySearch(start=0) {
   offset = start;
   $("search-error").hidden = true;
+  // Изменение даже ошибочного периода отменяет выдачу прежнего запроса.
+  if (request) request.abort();
+  request = null;
+  $("period-error").textContent = "";
+  $("load-period").hidden = true;
+  $("clear-period").hidden = !sinceInput.value && !throughInput.value;
+  let bounds;
+  try {
+    bounds = dateRange(sinceInput.value, throughInput.value);
+  } catch (error) {
+    $("period-error").textContent = error.message;
+    for (const id of ["list","empty","pager"]) $(id).hidden = true;
+    $("status").textContent = "";
+    return;
+  }
+  $("load-period").hidden = !(local && bounds.since && bounds.through &&
+    (!country.value || countries[country.value] === "US"));
   if (!local) {
-    const term = normalize(query.value);
+    // В автономном выпуске применяем те же точные даты и обе включительные
+    // границы, что и в SQLite. Числа даты не участвуют в поиске слов.
+    const dates = [];
+    let remaining;
+    try {
+      remaining = query.value.replace(/(?<![\p{L}\p{N}_])(\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}[./]\d{4})(?![\p{L}\p{N}_])/gu, token => {
+        dates.push(isoDay(token));
+        return " ";
+      });
+    } catch (error) {
+      for (const id of ["list","empty","pager"]) $(id).hidden = true;
+      $("status").textContent = "";
+      $("clear").hidden = false;
+      $("search-error").textContent = error.message;
+      $("search-error").hidden = false;
+      return;
+    }
+    const term = normalize(remaining);
     const words = term ? term.split(/\s+/) : [];
     let count = 0;
     for (const {card, date, text} of preview) {
       card.hidden = (country.value && card.dataset.country !== country.value) ||
-        (kind.value && card.dataset.kind !== kind.value) || (on.value && date !== on.value) ||
+        (kind.value && card.dataset.kind !== kind.value) ||
+        (bounds.since && date < bounds.since) || (bounds.through && date > bounds.through) ||
+        !dates.every(wanted => wanted === date) ||
         !words.every(word => text.includes(word));
       if (card.hidden) card.open = false;
       else count++;
@@ -102,11 +140,12 @@ async function applySearch(start=0) {
     markResults(count,count,"Показано "+count+" из "+preview.length);
     return;
   }
-  if (request) request.abort();
+  // Более старый ответ может прийти после нового фильтра. Отменяем прежний
+  // запрос и сверяем контроллер перед заменой списка, сохраняя порядок выдачи.
   const controller = new AbortController();
   request = controller;
   const params = new URLSearchParams({q:query.value,country:countries[country.value] || "",kind:kind.value,
-    on:on.value,limit:String(pageSize),offset:String(offset)});
+    ...bounds,limit:String(pageSize),offset:String(offset)});
   $("status").textContent = "Поиск в локальной базе…";
   try {
     const response = await fetch("/api/search?"+params,{signal:controller.signal,cache:"no-store"});
@@ -129,7 +168,8 @@ async function applySearch(start=0) {
 
 function resetSearch() {
   form.reset();
-  country.value = kind.value = on.value = "";
+  country.value = kind.value = "";
+  clearPeriodInputs();
   preview.forEach(({card}) => {card.open = false;});
   applySearch();
   query.focus();
@@ -149,7 +189,7 @@ async function showAbout() {
       interrupted:"Сбор прерван",running:"Идёт загрузка",unobserved:"Нет загрузок"};
     for (const s of streams) {
       panel.append(el("h3",labels[s.country]+" · "+(s.kind==="trial" ? "Исследования" : "Регистрация")),
-        el("p",[states[s.status],s.scope,s.records != null && "Записей в срезе: "+s.records,s.note,s.last_available && "Последняя доступная загрузка "+s.last_available].filter(Boolean).join(" · ")));
+        el("p",[states[s.status],s.adapter === "manual-v1" ? s.scope : displayScope(s.scope),s.records != null && "Записей в срезе: "+s.records,s.note,s.last_available && "Последняя доступная загрузка "+displayTime(s.last_available)].filter(Boolean).join(" · ")));
     }
   } catch {
     panel.textContent = "Не удалось прочитать локальный журнал.";
@@ -158,7 +198,69 @@ async function showAbout() {
 
 form.addEventListener("submit", e => {e.preventDefault(); applySearch();});
 query.addEventListener("input", () => {if (!query.value) applySearch();});
-for (const field of [country,kind,on]) field.addEventListener("change", () => applySearch());
+for (const field of [country,kind]) field.addEventListener("change", () => applySearch());
+$("load-period").addEventListener("click", async () => {
+  const bounds = dateRange(sinceInput.value, throughInput.value);
+  const caption = displayDay(bounds.since) + " – " + displayDay(bounds.through);
+  const status = $("load-status"), button = $("load-period");
+  button.disabled = true;
+  status.textContent = caption + " · Проверяем покрытие и загружаем недостающие дни…";
+  try {
+    const response = await fetch("/api/period", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({...bounds, kind:kind.value})
+    });
+    const data = await response.json();
+    if (!response.ok) throw Error(data.error || "Ошибка загрузки");
+    const message = data.runs.length ? "Новых срезов: " + data.runs.length + "." : "Новых срезов нет.";
+    status.textContent = caption + " · " + (data.errors.length
+      ? message + " " + data.errors.map(e => e.source + " — " + e.error).join(" · ")
+      : data.runs.length ? message : "Период уже проверен. Данные взяты из базы.");
+    await applySearch();
+  } catch (error) {
+    status.textContent = caption + " · " + error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+function clearPeriodInputs() {
+  for (const field of [sinceInput,throughInput]) {
+    field.value = "";
+    $(field.id+"-picker").value = "";
+  }
+}
+
+for (const field of [sinceInput,throughInput]) {
+  const picker = $(field.id+"-picker");
+  picker.addEventListener("change", () => {
+    field.value = displayDay(picker.value);
+    applySearch();
+  });
+  function acceptDate() {
+    try {
+      const iso = isoDay(field.value);
+      picker.value = iso;
+      field.value = displayDay(iso);
+    } catch {
+      picker.value = "";
+    }
+    applySearch();
+  }
+  field.addEventListener("change",acceptDate);
+  field.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); acceptDate(); }
+  });
+  // Применяем полную дату во время ввода, без дополнительной кнопки.
+  field.addEventListener("input", () => {
+    if (!field.value || /^\d{1,2}[./]\d{1,2}[./]\d{4}$/.test(field.value)) acceptDate();
+  });
+}
+$("clear-period").addEventListener("click", () => {
+  clearPeriodInputs();
+  applySearch();
+  sinceInput.focus();
+});
 for (const button of document.querySelectorAll("[data-query]")) {
   button.addEventListener("click", () => {query.value = button.dataset.query; applySearch();});
 }

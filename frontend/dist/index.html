@@ -6,12 +6,14 @@
   <meta name="theme-color" content="#ffffff">
   <title>Фармрадар · Поиск молекул</title>
   <link rel="stylesheet" href="styles.css">
+  <script defer src="period.js"></script>
   <script defer src="search.js"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="i-radar" viewBox="0 0 24 24"><path d="M20.2 15.8a9 9 0 1 1-9.8-12.7M16.8 15.3a5.7 5.7 0 1 1-6.3-8.8M12 12l8-8"/><circle cx="12" cy="12" r="1.1" fill="currentColor"/><circle cx="18.8" cy="10.4" r="1.1" fill="currentColor"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.4 15.4 5 5"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
     <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3.5 12h17"/></symbol>
@@ -46,32 +48,45 @@
       <div class="results-head">
         <div><p class="edition">Исторический выпуск · Июнь 2025</p><h2 id="results-title">События выпуска</h2></div>
         <div class="filters">
-          <label class="date-filter">Дата <input id="on" type="date" aria-label="Дата в списке"></label>
           <label class="select"><span class="sr-only">Страна</span><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><select id="country"><option value="">Все страны</option><option>США</option><option>Япония</option><option>Китай</option></select><svg class="icon caret" aria-hidden="true"><use href="#i-chevron"/></svg></label>
           <label class="select"><span class="sr-only">Тип события</span><svg class="icon" aria-hidden="true"><use href="#i-filter"/></svg><select id="kind"><option value="">Все события</option><option value="registration">Регистрация</option><option value="trial">Исследование</option></select><svg class="icon caret" aria-hidden="true"><use href="#i-chevron"/></svg></label>
         </div>
       </div>
+      <fieldset class="period"><legend>Период событий</legend>
+        <div class="period-bound"><label for="since">С</label><span class="day-control">
+          <input id="since" type="text" autocomplete="off" placeholder="ДД/ММ/ГГГГ" aria-describedby="period-error">
+          <span class="calendar-control"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg><input id="since-picker" type="date" aria-label="Выбрать дату «С» в календаре"></span>
+        </span></div>
+        <div class="period-bound"><label for="through">По</label><span class="day-control">
+          <input id="through" type="text" autocomplete="off" placeholder="ДД/ММ/ГГГГ" aria-describedby="period-error">
+          <span class="calendar-control"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg><input id="through-picker" type="date" aria-label="Выбрать дату «По» в календаре"></span>
+        </span></div>
+        <button type="button" id="clear-period" class="link-button" hidden>Сбросить период</button>
+        <button type="button" id="load-period" class="outline" hidden>Догрузить из реестров США</button>
+        <span id="load-status" role="status"></span>
+        <span id="period-error" role="alert"></span>
+      </fieldset>
       <div id="list">
         <div class="columns list-head" aria-hidden="true"><span>Молекула</span><span>Событие</span><span>Страна</span><span id="date-column">Публикация</span></div>
 
         <!-- historical cards -->
         <details data-country="Япония" data-kind="registration" data-alias="болезнь фон Гиппеля Линдау рак почки почечно-клеточный рак Япония JP">
-          <summary class="columns"><span class="molecule"><span class="glyph"><svg class="icon" aria-hidden="true"><use href="#i-pill"/></svg></span><span><strong>Белзутифан</strong><small lang="en">Belzutifan</small></span></span><span class="tag">Регистрация</span><span class="country">Япония</span><time datetime="2025-06-24">24 июня</time><svg class="icon more" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <summary class="columns"><span class="molecule"><span class="glyph"><svg class="icon" aria-hidden="true"><use href="#i-pill"/></svg></span><span><strong>Белзутифан</strong><small lang="en">Belzutifan</small></span></span><span class="tag">Регистрация</span><span class="country">Япония</span><time datetime="2025-06-24">24/06/2025</time><svg class="icon more" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="dossier"><h3>Что изменилось</h3><p>Держатель регистрации сообщил об одобрении в Японии для двух групп пациентов — с опухолями при болезни фон Гиппеля — Линдау и с указанной в решении формой почечно-клеточного рака после предшествующего лечения.</p><h3>Действие для директора</h3><p>Наблюдать за двумя показаниями отдельно. При дальнейшем отборе оценить спрос в РФ для каждой группы.</p><a href="https://www.msd.co.jp/news/product-news-20250624-2/">Сообщение MSD Japan</a></div>
         </details>
 
         <details data-country="Китай" data-kind="registration" data-alias="прусоглиптин сахарный диабет 2 типа Китай CN">
-          <summary class="columns"><span class="molecule"><span class="glyph"><svg class="icon" aria-hidden="true"><use href="#i-pill"/></svg></span><span><strong lang="en">Prusogliptin</strong><small>Диабет 2-го типа</small></span></span><span class="tag">Регистрация · повтор</span><span class="country">Китай</span><time datetime="2025-06-11">11 июня</time><svg class="icon more" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <summary class="columns"><span class="molecule"><span class="glyph"><svg class="icon" aria-hidden="true"><use href="#i-pill"/></svg></span><span><strong lang="en">Prusogliptin</strong><small>Диабет 2-го типа</small></span></span><span class="tag">Регистрация · повтор</span><span class="country">Китай</span><time datetime="2025-06-11">11/06/2025</time><svg class="icon more" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="dossier"><h3>Что изменилось</h3><p>NMPA опубликовало англоязычное сообщение об одобрении таблеток. Заявитель уже сообщил об одобрении 13 января. Точная дата самого решения в этих двух материалах не установлена.</p><h3>Действие для директора</h3><p>Сохранить прежнее действие и приложить июньское подтверждение к известному событию. Основание — правило П6 о повторной публикации.</p><div class="sources"><a href="https://english.nmpa.gov.cn/2025-06/11/c_1101533.htm">Сообщение NMPA</a><a href="https://www.hkexnews.hk/listedco/listconews/sehk/2025/0113/2025011300586_c.pdf">Январское раскрытие CSPC</a></div></div>
         </details>
 
         <details data-country="США" data-kind="registration" data-alias="рак предстательной железы рак простаты РПЖ США US Nubeqa">
-          <summary class="columns"><span class="molecule"><span class="glyph"><svg class="icon" aria-hidden="true"><use href="#i-pill"/></svg></span><span><strong>Даролутамид</strong><small lang="en">Darolutamide</small></span></span><span class="tag">Регистрация</span><span class="country">США</span><time datetime="2025-06-03">3 июня</time><svg class="icon more" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <summary class="columns"><span class="molecule"><span class="glyph"><svg class="icon" aria-hidden="true"><use href="#i-pill"/></svg></span><span><strong>Даролутамид</strong><small lang="en">Darolutamide</small></span></span><span class="tag">Регистрация</span><span class="country">США</span><time datetime="2025-06-03">03/06/2025</time><svg class="icon more" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="dossier"><h3>Что изменилось</h3><p>FDA сообщило о расширении показания при метастатическом кастрационно-чувствительном раке предстательной железы. Клиническое основание в досье — исследование ARANOTE.</p><h3>Действие для директора</h3><p>Уточнить у технолога совместимость участка с таблетированной формой. Если участок подходит, проверить окно прав и регистрации в РФ. Основание — правило П4, профиль участка в выпуске отсутствует.</p><a href="https://www.fda.gov/drugs/cancer-approvals/fda-approves-darolutamide-metastatic-castration-sensitive-prostate-cancer">Решение FDA</a></div>
         </details>
 
         <details data-country="США" data-kind="trial" data-alias="рак предстательной железы рак простаты РПЖ исследование I фаза США US">
-          <summary class="columns"><span class="molecule"><span class="glyph trial"><svg class="icon" aria-hidden="true"><use href="#i-trial"/></svg></span><span><strong>Пасритамиг</strong><small lang="en">Pasritamig</small></span></span><span class="tag trial">КИ · I фаза</span><span class="country">США</span><time datetime="2025-06-01">1 июня</time><svg class="icon more" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <summary class="columns"><span class="molecule"><span class="glyph trial"><svg class="icon" aria-hidden="true"><use href="#i-trial"/></svg></span><span><strong>Пасритамиг</strong><small lang="en">Pasritamig</small></span></span><span class="tag trial">КИ · I фаза</span><span class="country">США</span><time datetime="2025-06-01">01/06/2025</time><svg class="icon more" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="dossier"><h3>Что изменилось</h3><p>Опубликованы результаты исследования I фазы NCT04898634 с участием центров в США. В исследование включали пациентов с метастатическим кастрационно-резистентным раком предстательной железы после предшествующей терапии.</p><h3>Действие для директора</h3><p>Наблюдать до появления сравнительных данных или запроса партнёра с объёмом и сроком. Основание — правило П3 для раннего клинического сигнала.</p><div class="sources"><a href="https://clinicaltrials.gov/study/NCT04898634">Запись ClinicalTrials.gov</a><a href="https://pubmed.ncbi.nlm.nih.gov/40450573/">Первичная публикация</a></div></div>
         </details>
         <!-- end historical cards -->
