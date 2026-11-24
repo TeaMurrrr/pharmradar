@@ -20,7 +20,7 @@ def request_url(adapter, start, until, cursor):
     end = (day(until) - timedelta(days=1)).isoformat()
     if adapter == US_TRIALS:
         fields = (
-            "NCTId,BriefTitle,OverallStatus,LastUpdatePostDate,Phase,"
+            "NCTId,LastUpdatePostDate,Phase,"
             "Condition,InterventionType,InterventionName,"
             "InterventionOtherName,LocationCountry"
         )
@@ -102,15 +102,6 @@ def trial_records(page, start, until):
                 *conditions,
                 *[a for i in drugs for a in i.get("otherNames", [])],
             ],
-            summary=(
-                f"{ident['briefTitle']} · {status.get('overallStatus', '')}"
-                " · Обновление записи протокола. Названия вмешательств "
-                "взяты из реестра, включая возможные препараты сравнения."
-            ),
-            date_note=(
-                "Дата публикации версии записи. Клиническое событие "
-                "требует отдельной проверки."
-            ),
             links=[
                 dict(
                     title="Протокол " + nct,
@@ -169,12 +160,6 @@ def fda_records(page, start, until):
                 subtitle=number,
                 type_label=label,
                 aliases=brands,
-                summary=f"Заявка {number}, {typ} {seq}. Статус {status}. "
-                "Действующие вещества перечислены для заявки в целом. "
-                "Объём решения проверяется по документу FDA.",
-                date_note=(
-                    "Дата действия FDA. Дата публикации в выгрузке не указана."
-                ),
                 links=[dict(title="Запись Drugs@FDA · " + number, url=url)],
             )
 

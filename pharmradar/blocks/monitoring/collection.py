@@ -112,8 +112,7 @@ def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
             page, next_cursor = decode_page(adapter, body, code, cursor)
             # Если изменилась структура ответа, следующий запуск
             # должен снова получить проблемную страницу с тем же курсором.
-            for record in parse(page, start, until):
-                record_data(record)
+            records = [record_data(r) for r in parse(page, start, until)]
             if next_cursor == cursor and next_cursor is not None:
                 raise ValueError("Источник повторил маркер страницы")
             with db:
@@ -136,6 +135,18 @@ def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
                 ).fetchone():
                     raise ValueError("Источник зациклил пагинацию")
                 save_page(db, rid, seq + 1, body, url, code, next_cursor)
+                db.executemany(
+                    "INSERT INTO staged VALUES(?,?,?,?)",
+                    (
+                        (
+                            rid,
+                            seq + 1,
+                            i,
+                            json.dumps(record, ensure_ascii=False),
+                        )
+                        for i, record in enumerate(records)
+                    ),
+                )
             seq, cursor = seq + 1, next_cursor
         with db:
             db.execute("BEGIN IMMEDIATE")
@@ -144,15 +155,13 @@ def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
             ).fetchone()
             if run["status"] == "complete":
                 return rid
-            for p in db.execute(
-                """SELECT p.seq, b.body
-                   FROM pages p JOIN blobs b USING(sha)
-                   WHERE run_id=? ORDER BY seq""",
+            for entry in db.execute(
+                "SELECT seq,metadata FROM staged WHERE run_id=? "
+                "ORDER BY seq,position",
                 (rid,),
             ):
-                obj = json.loads(p["body"])
-                for record in parse(obj, start, until):
-                    observe(db, run, p["seq"], record)
+                observe(db, run, entry["seq"], json.loads(entry["metadata"]))
+            db.execute("DELETE FROM staged WHERE run_id=?", (rid,))
             note = (
                 "Обновления протоколов с центром в США, "
                 "лекарственными/биологическими вмешательствами "

@@ -4,19 +4,26 @@ import json
 import re
 import sqlite3
 from contextlib import closing
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock
 from urllib.parse import parse_qs, urlsplit
 
-from pharmradar.blocks.monitoring.catalog import archive_body, coverage, search
+from pharmradar.blocks.monitoring.catalog import (
+    coverage,
+    report_locator,
+    search,
+)
 from pharmradar.blocks.monitoring.periods import load_period
 from pharmradar.database import ROOT, connect
+
+from .reports import load_report
 
 STATIC = ROOT / "frontend" / "dist"
 
 
 class Handler(BaseHTTPRequestHandler):
-    """Обслуживать файлы интерфейса, поиск, журнал и архив оригиналов."""
+    """Обслуживать файлы интерфейса, поиск, журнал и отчёты по запросу."""
 
     def send_body(self, body, mime, status=200, attachment=None):
         """Отправить готовые байты карточки, JSON или скачиваемого файла."""
@@ -121,6 +128,37 @@ class Handler(BaseHTTPRequestHandler):
                     (STATIC / path.path[1:]).read_bytes(),
                     mime + "; charset=utf-8",
                 )
+            report = re.fullmatch(
+                r"/api/records/([0-9]{1,18})/report", path.path
+            )
+            if report:
+                # Освобождаем SQLite до сетевого запроса. База передаёт
+                # только ключ; текст ответа живёт до конца HTTP-запроса.
+                with closing(connect(self.server.db_path, reader=True)) as db:
+                    locator = report_locator(db, int(report[1]))
+                if locator is None:
+                    return self.json({"error": "Запись не найдена"}, 404)
+                try:
+                    result = load_report(locator)
+                except (
+                    OSError,
+                    HTTPException,
+                    ValueError,
+                    KeyError,
+                    TypeError,
+                ):
+                    return self.json(
+                        {
+                            "error": "Отчёт источника сейчас недоступен. "
+                            "Можно открыть первоисточник или повторить запрос."
+                        },
+                        502,
+                    )
+                return self.json(result)
+            if path.path.startswith("/archive/"):
+                return self.json(
+                    {"error": "Оригинал доступен у источника"}, 410
+                )
             # У потока HTTP своё соединение. Транзакция чтения удерживает
             # один снимок, пока SQL получает количество и страницу выдачи.
             with closing(connect(self.server.db_path, reader=True)) as db:
@@ -150,16 +188,6 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json(search(db, **params))
                 if path.path == "/api/coverage":
                     return self.json(coverage(db))
-                raw = re.fullmatch(r"/archive/([0-9a-f]{64})", path.path)
-                if raw:
-                    digest = raw[1]
-                    body = archive_body(db, digest)
-                    if body is not None:
-                        return self.send_body(
-                            body,
-                            "application/octet-stream",
-                            attachment=digest + ".json",
-                        )
             self.json({"error": "Запись не найдена"}, 404)
         except (ValueError, OverflowError) as e:
             self.json({"error": str(e)}, 400)

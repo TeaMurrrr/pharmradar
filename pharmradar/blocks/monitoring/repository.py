@@ -1,4 +1,4 @@
-"""Запись срезов мониторинга, архив оригиналов и индекс версий."""
+"""Запись срезов мониторинга, журнал источников и индекс версий."""
 
 import hashlib
 import json
@@ -6,12 +6,12 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from pharmradar.database import DEMO, connect
+from pharmradar.database import DEMO_INDEX, connect
 
+from .migration import prepare_schema
 from .records import (
-    COUNTRIES,
-    KINDS,
-    normalize,
+    encode_metadata,
+    index_terms,
     record_data,
     required,
     stream_keys,
@@ -32,12 +32,12 @@ def initialize(path, *, demo=False):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     with closing(connect(path)) as db:
         db.execute("PRAGMA journal_mode=WAL")
-        db.executescript(SCHEMA)
+        prepare_schema(db, SCHEMA)
         if demo:
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 if not db.execute("SELECT 1 FROM runs LIMIT 1").fetchone():
-                    import_bundle(db, DEMO.read_bytes(), DEMO.name)
+                    import_bundle(db, DEMO_INDEX.read_bytes(), DEMO_INDEX.name)
 
 
 def new_run(db, country, kind, adapter, scope):
@@ -50,11 +50,8 @@ def new_run(db, country, kind, adapter, scope):
 
 
 def save_page(db, run_id, seq, body, request, http_status, cursor):
-    """Зафиксировать оригинал страницы и следующий курсор одной транзакцией."""
-    # Одинаковые байты занимают место один раз. Каждое наблюдение всё
-    # равно получает собственные URL, момент получения и номер страницы.
+    """Зафиксировать отпечаток полученных байтов и следующий курсор."""
     digest = hashlib.sha256(body).hexdigest()
-    db.execute("INSERT OR IGNORE INTO blobs VALUES(?,?)", (digest, body))
     db.execute(
         "INSERT INTO pages VALUES(?,?,?,?,?,?)",
         (run_id, seq, digest, request, now(), http_status),
@@ -70,8 +67,7 @@ def observe(db, run, seq, raw):
     # Отпечаток нормализованной записи отличается от SHA исходных байтов.
     # Сортировка ключей JSON исключает новую версию из-за их перестановки.
     data = record_data(raw)
-    payload = json.dumps(data, ensure_ascii=False, sort_keys=True)
-    fingerprint = hashlib.sha256(payload.encode()).hexdigest()
+    metadata, fingerprint = encode_metadata(data)
     identity = (run["country"], run["kind"], data["source"], data["key"])
     args = (*identity, fingerprint)
     version = db.execute(
@@ -84,34 +80,21 @@ def observe(db, run, seq, raw):
     else:
         version_id = db.execute(
             """INSERT INTO versions(country,kind,source,source_key,fingerprint,
-            molecule,study_id,display_date,payload)
+            molecule,study_id,display_date,metadata)
             VALUES(?,?,?,?,?,?,?,?,?)""",
             (
                 *args,
                 data["molecule"],
                 data["study_id"],
                 data["published"] or data["event_date"],
-                payload,
+                metadata,
             ),
         ).lastrowid
         # rowid в FTS равен id версии. Для поиска актуальных событий
         # запросы соединяют найденные версии с таблицей heads.
-        words = [
-            data["molecule"],
-            data["subtitle"],
-            data["study_id"] or "",
-            data["source"],
-            data["key"],
-            data["type_label"],
-            data["summary"],
-            data["action"],
-            COUNTRIES[run["country"]],
-            KINDS[run["kind"]],
-            *data["aliases"],
-        ]
         db.execute(
             "INSERT INTO terms(rowid,text) VALUES(?,?)",
-            (version_id, normalize(" ".join(words))),
+            (version_id, index_terms(data, run["country"], run["kind"])),
         )
     db.execute(
         "INSERT OR IGNORE INTO observations VALUES(?,?,?)",
@@ -133,7 +116,7 @@ def import_bundle(db, body, name):
     """Импортировать все потоки пакета в транзакции вызывающего кода.
 
     Если последняя запись некорректна, откатываются и предыдущие строки
-    пакета. Исходные байты позволяют проверить каждое ручное наблюдение.
+    пакета. В манифест попадают имя файла и отпечаток исходных байтов.
     """
     bundle = json.loads(body)
     if (

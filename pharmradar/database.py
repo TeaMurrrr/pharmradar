@@ -5,6 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DB = ROOT / "local-data" / "pharmradar.sqlite3"
+DEMO_INDEX = ROOT / "examples" / "index-june-2025.json"
 DEMO = ROOT / "examples" / "monitoring-june-2025.json"
 
 

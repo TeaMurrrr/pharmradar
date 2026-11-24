@@ -1,5 +1,7 @@
 """Общий формат записи для сетевых загрузчиков и ручного импорта."""
 
+import hashlib
+import json
 import re
 import unicodedata
 from datetime import date
@@ -14,7 +16,7 @@ KINDS = {
 
 def normalize(text):
     """Привести слова индекса и запроса к одному написанию."""
-    # Исходная форма названия сохраняется в payload для карточки.
+    # Исходная форма названия сохраняется в метаданных для карточки.
     return unicodedata.normalize("NFKC", text).casefold().replace("ё", "е")
 
 
@@ -64,14 +66,16 @@ def record_data(raw):
     """
     if not isinstance(raw, dict):
         raise ValueError("Запись должна быть объектом")
+    # Белый список действует и при импорте старого подробного пакета.
+    # Свободный текст отчёта не переносится ни в версии, ни в FTS.
     data = {
         k: required(raw, k)
-        for k in ("key", "source", "molecule", "type_label", "summary")
+        for k in ("key", "source", "molecule", "type_label")
     }
     for k in ("published", "event_date"):
         value = raw.get(k)
         data[k] = day(value).isoformat() if value is not None else None
-    for k in ("subtitle", "action", "study_id", "date_note"):
+    for k in ("subtitle", "study_id"):
         value = raw.get(k)
         if value is not None and not isinstance(value, str):
             raise ValueError(f"Поле {k} должно содержать текст")
@@ -96,3 +100,25 @@ def record_data(raw):
             raise ValueError("Укажите HTTP(S) ссылку на источник")
         data["links"].append({"title": required(link, "title"), "url": url})
     return data
+
+
+def encode_metadata(data):
+    """Стабильный ключ версии меняется только при изменении поисковых полей."""
+    encoded = json.dumps(data, ensure_ascii=False, sort_keys=True)
+    return encoded, hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def index_terms(data, country, kind):
+    """В FTS доступны только идентификационные поля, показания и синонимы."""
+    words = [
+        data["molecule"],
+        data["subtitle"],
+        data["study_id"] or "",
+        data["source"],
+        data["key"],
+        data["type_label"],
+        COUNTRIES[country],
+        KINDS[kind],
+        *data["aliases"],
+    ]
+    return normalize(" ".join(words))

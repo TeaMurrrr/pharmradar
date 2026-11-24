@@ -4,11 +4,9 @@ CREATE TABLE IF NOT EXISTS runs (
  scope TEXT NOT NULL, started TEXT NOT NULL, finished TEXT, status TEXT NOT NULL,
  note TEXT NOT NULL DEFAULT '', cursor TEXT, last_page INTEGER NOT NULL DEFAULT 0
 );
--- Повторный ответ источника получает новую запись pages,
--- но использует прежние байты blobs с тем же SHA-256.
-CREATE TABLE IF NOT EXISTS blobs (sha TEXT PRIMARY KEY, body BLOB NOT NULL);
+-- Манифест страницы хранит только адрес, время и отпечаток ответа.
 CREATE TABLE IF NOT EXISTS pages (
- run_id INTEGER NOT NULL REFERENCES runs, seq INTEGER NOT NULL, sha TEXT NOT NULL REFERENCES blobs,
+ run_id INTEGER NOT NULL REFERENCES runs, seq INTEGER NOT NULL, sha TEXT NOT NULL,
  request TEXT NOT NULL, retrieved TEXT NOT NULL, http_status INTEGER, PRIMARY KEY(run_id, seq)
 );
 -- Версии различаются по ключу исходной записи и отпечатку её полей.
@@ -16,7 +14,7 @@ CREATE TABLE IF NOT EXISTS pages (
 CREATE TABLE IF NOT EXISTS versions (
  id INTEGER PRIMARY KEY, country TEXT NOT NULL, kind TEXT NOT NULL, source TEXT NOT NULL,
  source_key TEXT NOT NULL, fingerprint TEXT NOT NULL, molecule TEXT NOT NULL, study_id TEXT,
- display_date TEXT, payload TEXT NOT NULL,
+ display_date TEXT, metadata TEXT NOT NULL,
  UNIQUE(country, kind, source, source_key, fingerprint)
 );
 CREATE INDEX IF NOT EXISTS by_study ON versions(study_id);
@@ -33,4 +31,12 @@ CREATE TABLE IF NOT EXISTS heads (
  country TEXT NOT NULL, kind TEXT NOT NULL, source TEXT NOT NULL, source_key TEXT NOT NULL,
  version_id INTEGER NOT NULL UNIQUE REFERENCES versions, run_id INTEGER NOT NULL, seq INTEGER NOT NULL,
  PRIMARY KEY(country,kind,source,source_key), FOREIGN KEY(run_id,seq) REFERENCES pages
+);
+
+-- До завершения среза здесь остаются только поисковые поля. Контрольная
+-- точка и её строки фиксируются вместе; исходный ответ живёт в памяти.
+CREATE TABLE IF NOT EXISTS staged (
+ run_id INTEGER NOT NULL, seq INTEGER NOT NULL, position INTEGER NOT NULL,
+ metadata TEXT NOT NULL, PRIMARY KEY(run_id, seq, position),
+ FOREIGN KEY(run_id, seq) REFERENCES pages
 );

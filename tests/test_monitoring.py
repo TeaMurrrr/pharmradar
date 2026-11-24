@@ -90,7 +90,7 @@ class CatalogueTests(unittest.TestCase):
         stream = bundle["streams"][0]
         record = stream["records"][0]
         bundle["streams"] = [stream]
-        record["summary"] += " Уточнение."
+        record["aliases"].append("проверенный синоним")
         with self.db:
             import_bundle(
                 self.db, json.dumps(bundle).encode(), "correction.json"
@@ -103,7 +103,10 @@ class CatalogueTests(unittest.TestCase):
             )
         self.assertEqual(compare(self.db, 5, 6)["changed"], [])
         self.assertEqual(
-            self.db.execute("SELECT count(*) FROM blobs").fetchone()[0], 2
+            self.db.execute(
+                "SELECT count(DISTINCT sha) FROM pages"
+            ).fetchone()[0],
+            2,
         )
         bundle["streams"].append(
             dict(
@@ -173,7 +176,10 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(search(self.db)["total"], 6)
         self.assertFalse(compare(self.db, rid, rid2)["added"])
         self.assertEqual(
-            self.db.execute("SELECT count(*) FROM blobs").fetchone()[0], 3
+            self.db.execute(
+                "SELECT count(DISTINCT sha) FROM pages"
+            ).fetchone()[0],
+            3,
         )
 
     def test_fda_application_actions_have_their_own_dates(self):

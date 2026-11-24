@@ -68,21 +68,48 @@ function cardFor(r) {
   if (!r.published && r.event_date) dateCell.append(el("small","дата события"));
   row.append(name,el("span",r.type_label,trial ? "tag trial" : "tag"),el("span",labels[r.country],"country"),dateCell,icon("chevron","icon more"));
   const detail = el("div","","dossier");
-  detail.append(el("h3",r.molecule),el("p",r.summary));
-  if (r.action) detail.append(el("h3","Действие из досье"),el("p",r.action));
   detail.append(el("h3","Запись источника"),el("p",[r.source, r.study_id, "Ключ "+r.key].filter(Boolean).join(" · ")));
   detail.append(el("p","Публикация — "+(displayDay(r.published) || "не указана")+". Событие — "+(displayDay(r.event_date) || "не указано")+
-    ". Получено в каталог — "+displayTime(r.retrieved)+". "+r.date_note));
+    ". Получено в каталог — "+displayTime(r.retrieved)+"."));
   const links = el("div","","sources");
   for (const source of r.links) {
     const a = el("a",source.title);
     a.href = source.url;
     links.append(a);
   }
-  const archive = el("a","Локальная копия · срез "+r.run);
-  archive.href = "/archive/"+r.sha;
-  links.append(archive);
-  detail.append(links);
+  // Открытие строки показывает реквизиты; только отдельное действие
+  // получает содержание. Ошибка оставляет доступными ссылки источника.
+  const button = el("button","Загрузить подробный отчёт","outline");
+  button.type = "button";
+  const report = el("div");
+  report.setAttribute("aria-live","polite");
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    report.textContent = "Загружаем отчёт…";
+    try {
+      const response = await fetch("/api/records/"+r.id+"/report",{cache:"no-store"});
+      const data = await response.json();
+      if (!response.ok) throw Error(data.error || "Не удалось загрузить отчёт");
+      report.replaceChildren(el("h3",data.origin));
+      for (const section of data.sections) {
+        report.append(el("h4",section.title),el("p",section.text));
+      }
+      if (!data.sections.length) report.append(el("p","Содержание доступно по ссылке на первоисточник."));
+      for (const link of data.links) {
+        if (r.links.some(source => source.url === link.url)) continue;
+        const a = el("a",link.title);
+        a.href = link.url;
+        report.append(a,document.createElement("br"));
+      }
+      button.hidden = true;
+    } catch (error) {
+      report.textContent = error.message;
+      button.textContent = "Повторить загрузку отчёта";
+    } finally {
+      button.disabled = false;
+    }
+  });
+  detail.append(links,button,report);
   card.append(row,detail);
   return card;
 }
@@ -186,7 +213,7 @@ async function showAbout() {
     const streams = await response.json();
     panel.replaceChildren(el("p","В поиске доступны сохранённые записи. Дата в списке — публикация, при её отсутствии — дата события. Покрытие указано для последней попытки каждого потока."));
     const states = {complete:"Обработана заданная выборка",partial:"Частично",unavailable:"Недоступно",
-      interrupted:"Сбор прерван",running:"Идёт загрузка",unobserved:"Нет загрузок"};
+      interrupted:"Сбор прерван",running:"Идёт загрузка",restart_required:"Требуется повторная загрузка",unobserved:"Нет загрузок"};
     for (const s of streams) {
       panel.append(el("h3",labels[s.country]+" · "+(s.kind==="trial" ? "Исследования" : "Регистрация")),
         el("p",[states[s.status],s.adapter === "manual-v1" ? s.scope : displayScope(s.scope),s.records != null && "Записей в срезе: "+s.records,s.note,s.last_available && "Последняя доступная загрузка "+displayTime(s.last_available)].filter(Boolean).join(" · ")));

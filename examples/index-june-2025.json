@@ -1,0 +1,121 @@
+{
+  "scope": "Исторический выпуск за июнь 2025 года",
+  "streams": [
+    {
+      "country": "JP",
+      "kind": "registration",
+      "coverage": "partial",
+      "note": "Ручная историческая выборка за июнь 2025 года. Дата публикации взята из отчёта. Отдельная дата события в индекс не внесена.",
+      "records": [
+        {
+          "key": "belzutifan-20250624",
+          "source": "MSD Japan",
+          "molecule": "Белзутифан",
+          "type_label": "Регистрация",
+          "published": "2025-06-24",
+          "event_date": null,
+          "subtitle": "Belzutifan",
+          "study_id": null,
+          "aliases": [
+            "болезнь фон Гиппеля Линдау рак почки почечно-клеточный рак Япония JP"
+          ],
+          "links": [
+            {
+              "title": "Сообщение MSD Japan",
+              "url": "https://www.msd.co.jp/news/product-news-20250624-2/"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "country": "CN",
+      "kind": "registration",
+      "coverage": "partial",
+      "note": "Ручная историческая выборка за июнь 2025 года. Дата публикации взята из отчёта. Отдельная дата события в индекс не внесена.",
+      "records": [
+        {
+          "key": "prusogliptin-20250611",
+          "source": "NMPA",
+          "molecule": "Prusogliptin",
+          "type_label": "Регистрация · повтор",
+          "published": "2025-06-11",
+          "event_date": null,
+          "subtitle": "Диабет 2-го типа",
+          "study_id": null,
+          "aliases": [
+            "прусоглиптин сахарный диабет 2 типа Китай CN"
+          ],
+          "links": [
+            {
+              "title": "Сообщение NMPA",
+              "url": "https://english.nmpa.gov.cn/2025-06/11/c_1101533.htm"
+            },
+            {
+              "title": "Январское раскрытие CSPC",
+              "url": "https://www.hkexnews.hk/listedco/listconews/sehk/2025/0113/2025011300586_c.pdf"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "country": "US",
+      "kind": "registration",
+      "coverage": "partial",
+      "note": "Ручная историческая выборка за июнь 2025 года. Дата публикации взята из отчёта. Отдельная дата события в индекс не внесена.",
+      "records": [
+        {
+          "key": "darolutamide-20250603",
+          "source": "FDA",
+          "molecule": "Даролутамид",
+          "type_label": "Регистрация",
+          "published": "2025-06-03",
+          "event_date": null,
+          "subtitle": "Darolutamide",
+          "study_id": null,
+          "aliases": [
+            "рак предстательной железы рак простаты РПЖ США US Nubeqa"
+          ],
+          "links": [
+            {
+              "title": "Решение FDA",
+              "url": "https://www.fda.gov/drugs/cancer-approvals/fda-approves-darolutamide-metastatic-castration-sensitive-prostate-cancer"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "country": "US",
+      "kind": "trial",
+      "coverage": "partial",
+      "note": "Ручная историческая выборка за июнь 2025 года. Дата публикации взята из отчёта. Отдельная дата события в индекс не внесена.",
+      "records": [
+        {
+          "key": "pasritamig-20250601",
+          "source": "JCO",
+          "molecule": "Пасритамиг",
+          "type_label": "КИ · I фаза",
+          "published": "2025-06-01",
+          "event_date": null,
+          "subtitle": "Pasritamig",
+          "study_id": "NCT04898634",
+          "aliases": [
+            "рак предстательной железы рак простаты РПЖ исследование I фаза США US"
+          ],
+          "links": [
+            {
+              "title": "Запись ClinicalTrials.gov",
+              "url": "https://clinicaltrials.gov/study/NCT04898634"
+            },
+            {
+              "title": "Первичная публикация",
+              "url": "https://pubmed.ncbi.nlm.nih.gov/40450573/"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

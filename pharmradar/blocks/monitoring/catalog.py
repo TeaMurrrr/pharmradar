@@ -126,7 +126,7 @@ def search(
     )
     items = []
     for row in rows:
-        data = json.loads(row["payload"])
+        data = json.loads(row["metadata"])
         items.append(
             dict(
                 data,
@@ -194,12 +194,26 @@ def compare(db, older, newer):
     }
 
 
-def archive_body(db, digest):
-    """Вернуть сохранённые байты по SHA-256 либо None для неизвестной копии."""
+def report_locator(db, version_id):
+    """Найти источник конкретной опубликованной версии по её локальному ID."""
     row = db.execute(
-        "SELECT body FROM blobs WHERE sha=?", (digest,)
+        """SELECT v.metadata, v.country, v.kind, r.adapter, p.sha
+           FROM versions v JOIN observations o ON v.id=o.version_id
+           JOIN runs r ON r.id=o.run_id
+           JOIN pages p ON p.run_id=o.run_id AND p.seq=o.seq
+           WHERE v.id=? AND r.status IN ('complete','partial')
+           ORDER BY r.id DESC,o.seq DESC LIMIT 1""",
+        (version_id,),
     ).fetchone()
-    return row["body"] if row else None
+    if row:
+        return dict(
+            json.loads(row["metadata"]),
+            country=row["country"],
+            kind=row["kind"],
+            adapter=row["adapter"],
+            sha=row["sha"],
+        )
+    return None
 
 
 def observation_count(db, run_id):
