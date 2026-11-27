@@ -9,7 +9,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock
 from urllib.parse import parse_qs, urlsplit
 
-from pharmradar.blocks.identity.aliases import propose_aliases
+from pharmradar.blocks.identity.aliases import (
+    card_suggestions,
+    propose_aliases,
+)
 from pharmradar.blocks.identity.cards import (
     add_aliases,
     ensure_card,
@@ -18,6 +21,7 @@ from pharmradar.blocks.identity.cards import (
 )
 from pharmradar.blocks.monitoring.catalog import (
     coverage,
+    missing_query_aliases,
     report_locator,
     search,
 )
@@ -26,7 +30,7 @@ from pharmradar.blocks.monitoring.repository import import_bundle
 from pharmradar.blocks.monitoring.sources import source_overview
 from pharmradar.database import ROOT, connect
 
-from .reports import load_report
+from .reports import load_report, summarize_report
 
 STATIC = ROOT / "frontend" / "dist"
 
@@ -61,8 +65,18 @@ class Handler(BaseHTTPRequestHandler):
         operation = re.fullmatch(
             r"/api/cards/([0-9]{1,18})/(suggest|aliases)", self.path
         )
+        summary = re.fullmatch(
+            r"/api/records/([0-9]{1,18})/summary", self.path
+        )
         if (
-            self.path not in ("/api/period", "/api/import", "/api/cards")
+            self.path
+            not in (
+                "/api/period",
+                "/api/import",
+                "/api/cards",
+                "/api/search/aliases",
+            )
+            and not summary
             and not operation
         ):
             return self.json({"error": "Команда не найдена"}, 404)
@@ -89,6 +103,32 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/import":
                 return self.import_metadata(body)
             params = json.loads(body)
+            if self.path == "/api/search/aliases":
+                with closing(connect(self.server.db_path, reader=True)) as db:
+                    matches = missing_query_aliases(
+                        db, params, propose_aliases
+                    )
+                return self.json({"matches": matches})
+            if summary:
+                if params != {}:
+                    raise ValueError("Ожидается запрос по одному событию")
+                with closing(connect(self.server.db_path, reader=True)) as db:
+                    record = report_locator(db, int(summary[1]))
+                if not record:
+                    return self.json({"error": "Запись не найдена"}, 404)
+                try:
+                    report = load_report(record)
+                except (
+                    OSError,
+                    HTTPException,
+                    ValueError,
+                    KeyError,
+                    TypeError,
+                ):
+                    return self.json(
+                        {"error": "Материал источника недоступен"}, 502
+                    )
+                return self.json(summarize_report(record, report))
             if self.path == "/api/cards" or operation:
                 return self.update_card(params, operation)
             if not isinstance(params, dict) or params.keys() - {
@@ -144,7 +184,10 @@ class Handler(BaseHTTPRequestHandler):
             card = get_card(db, card_id)
         if card is None:
             return self.json({"error": "Карточка не найдена"}, 404)
-        return self.json({"aliases": propose_aliases(card)})
+        if params.keys() - {"mode"}:
+            raise ValueError("Неизвестные параметры подбора алиасов")
+        aliases = card_suggestions(card, params.get("mode", "local"))
+        return self.json({"aliases": aliases})
 
     def import_metadata(self, body):
         """Атомарно опубликовать поисковые поля разрешённой выгрузки."""

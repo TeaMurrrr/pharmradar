@@ -4,6 +4,7 @@ import json
 import re
 
 from pharmradar.blocks.identity.cards import cards_by_event
+from pharmradar.blocks.identity.spellings import spellings
 
 from .records import COUNTRIES, KINDS, day, normalize
 from .russia import RU_REGISTRATION
@@ -125,9 +126,10 @@ def search(
                 match = (
                     "(" + match + " OR v.id IN (SELECT e.version_id "
                     "FROM event_cards e JOIN card_names n "
-                    "ON n.card_id=e.card_id WHERE n.normalized=?))"
+                    "ON n.card_id=e.card_id WHERE n.normalized IN "
+                    "(SELECT value FROM json_each(?))))"
                 )
-                args.append(normalize(" ".join(q.split())))
+                args.append(json.dumps([normalize(n) for n in spellings(q)]))
             clauses.append(match)
         else:
             clauses.append("0")
@@ -308,3 +310,37 @@ def observation_count(db, run_id):
         (run_id,),
     ).fetchone()
     return row[0]
+
+
+def missing_query_aliases(db, params, suggest):
+    """Расширить один пустой поиск и проверить варианты с теми же фильтрами."""
+    if not isinstance(params, dict) or params.keys() - {
+        "q",
+        "country",
+        "kind",
+        "since",
+        "through",
+        "card",
+    }:
+        raise ValueError("Некорректные фильтры поиска")
+    q = params.get("q")
+    if not isinstance(q, str) or len(q) > 240:
+        raise ValueError("Укажите название длиной до 240 символов")
+    subject = DATE_TOKEN.sub(" ", q).strip()
+    if not any(c.isalpha() for c in subject):
+        raise ValueError("Введите название для поиска алиасов")
+    if search(db, **params, limit=1)["total"]:
+        return []
+    # Модель получает только введённое название. Даты, страна и карточка
+    # остаются локальными фильтрами при проверке каждого кандидата.
+    aliases = suggest(
+        {"kind": "поисковое название", "name": subject, "aliases": []}
+    )
+    dates = [m[0] for m in DATE_TOKEN.finditer(q)]
+    matches = []
+    for alias in aliases:
+        variant = " ".join([alias, *dates])
+        total = search(db, **{**params, "q": variant}, limit=1)["total"]
+        if total:
+            matches.append({"query": variant, "total": total})
+    return matches

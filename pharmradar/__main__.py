@@ -8,7 +8,7 @@ from contextlib import closing
 from http.client import HTTPException
 from pathlib import Path
 
-from .blocks.identity.aliases import propose_aliases
+from .blocks.identity.aliases import card_suggestions
 from .blocks.identity.cards import (
     KINDS,
     add_aliases,
@@ -95,9 +95,14 @@ def _parse_args():
     create.add_argument("kind", choices=KINDS)
     create.add_argument("name")
     proposals = sub.add_parser(
-        "suggest-aliases", help="запросить алиасы у Qwen"
+        "suggest-aliases", help="получить варианты написания названия"
     )
     proposals.add_argument("card", type=int)
+    proposals.add_argument(
+        "--qwen",
+        action="store_true",
+        help="запросить синонимы одного заболевания у Qwen",
+    )
     accept = sub.add_parser("add-aliases", help="сохранить проверенные алиасы")
     accept.add_argument("card", type=int)
     accept.add_argument("aliases", nargs="+")
@@ -250,7 +255,8 @@ def _card_command(args):
         card = get_card(db, args.card)
         if card is None:
             raise ValueError("Карточка не найдена")
-    return {"card": card, "aliases": propose_aliases(card)}
+    aliases = card_suggestions(card, "qwen" if args.qwen else "local")
+    return {"card": card, "aliases": aliases}
 
 
 if __name__ == "__main__":

@@ -17,6 +17,13 @@ const pageSize = 50;
 let offset = 0;
 let request;
 let selectedCard;
+let emptyFilters;
+
+function clearExpansion() {
+  emptyFilters = null;
+  $("expand-query").hidden = true;
+  $("query-aliases").replaceChildren();
+}
 
 function normalize(text) {
   return text.normalize("NFKC").toLocaleLowerCase("ru").replaceAll("ё","е")
@@ -154,6 +161,28 @@ function eventDetails(r) {
         a.href = link.url;
         report.append(a,document.createElement("br"));
       }
+      if (data.sections.length) {
+        const summarize = el("button", "Составить краткий отчёт через Qwen", "outline");
+        summarize.type = "button";
+        const summary = el("p");
+        summary.setAttribute("role", "status");
+        summarize.addEventListener("click", async () => {
+          summarize.disabled = true;
+          summary.textContent = "Готовим отчёт по выбранному источнику…";
+          try {
+            const response = await fetch("/api/records/" + id + "/summary", {
+              method: "POST", headers: {"Content-Type":"application/json"}, body: "{}"
+            });
+            const result = await response.json();
+            if (!response.ok) throw Error(result.error);
+            summary.textContent = result.summary;
+          } catch (error) {
+            summary.textContent = error.message;
+            summarize.disabled = false;
+          }
+        });
+        report.append(summarize,summary);
+      }
       loaded = true;
     } catch (error) {
       if (reportId !== id) return;
@@ -169,6 +198,7 @@ function eventDetails(r) {
 }
 
 async function applySearch(start=0) {
+  clearExpansion();
   offset = start;
   $("search-error").hidden = true;
   // Изменение даже ошибочного периода отменяет выдачу прежнего запроса.
@@ -237,6 +267,15 @@ async function applySearch(start=0) {
     $("list").querySelectorAll("details").forEach(card => card.remove());
     $("list").append(...data.items.map(cardFor));
     const count = data.items.length;
+    if (data.total === 0 && params.get("q") === query.value &&
+        query.value.length <= 240 && /\p{L}/u.test(query.value)) {
+      emptyFilters = Object.fromEntries(params);
+      delete emptyFilters.limit;
+      delete emptyFilters.offset;
+      if (selectedCard) emptyFilters.card = selectedCard.id;
+      $("expand-query").hidden = false;
+      $("expand-query").disabled = false;
+    }
     markResults(count,data.total,count ? (offset+1)+"–"+(offset+count)+" из "+data.total : "Найдено 0");
   } catch (error) {
     if (controller !== request || error.name === "AbortError") return;
@@ -316,8 +355,37 @@ $("import-index").addEventListener("change", async event => {
   }
 });
 
-form.addEventListener("submit", e => {e.preventDefault(); selectedCard = null; applySearch();});
-query.addEventListener("input", () => {selectedCard = null; if (!query.value) applySearch();});
+$("expand-query").addEventListener("click", async () => {
+  const filters = emptyFilters;
+  if (!filters || filters.q !== query.value) return;
+  const output = $("query-aliases");
+  $("expand-query").disabled = true;
+  output.textContent = "Проверяем синонимы в выбранном периоде…";
+  try {
+    const response = await fetch("/api/search/aliases", {
+      method: "POST", headers: {"Content-Type":"application/json"},
+      body: JSON.stringify(filters)
+    });
+    const result = await response.json();
+    if (filters !== emptyFilters) return;
+    if (!response.ok) throw Error(result.error);
+    output.textContent = result.matches.length ? "" : "По предложенным названиям событий тоже нет.";
+    for (const match of result.matches) {
+      const button = el("button", match.query + " · " + match.total, "outline");
+      button.type = "button";
+      button.addEventListener("click", () => {query.value = match.query; applySearch();});
+      output.append(button);
+    }
+  } catch (error) {
+    if (filters === emptyFilters) {
+      output.textContent = error.message;
+      $("expand-query").disabled = false;
+    }
+  }
+});
+
+form.addEventListener("submit", e => {e.preventDefault(); if (selectedCard?.kind !== "disease") selectedCard = null; applySearch();});
+query.addEventListener("input", () => {clearExpansion(); if (selectedCard?.kind !== "disease") selectedCard = null; if (!query.value) applySearch();});
 for (const field of [country,kind]) field.addEventListener("change", () => applySearch());
 $("load-period").addEventListener("click", async () => {
   const bounds = dateRange(sinceInput.value, throughInput.value);

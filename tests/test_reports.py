@@ -10,7 +10,7 @@ from pharmradar.blocks.monitoring.adapters import US_TRIALS
 from pharmradar.blocks.monitoring.catalog import report_locator, search
 from pharmradar.blocks.monitoring.collection import sync
 from pharmradar.blocks.monitoring.repository import import_bundle, initialize
-from pharmradar.blocks.workbench.reports import load_report
+from pharmradar.blocks.workbench.reports import load_report, summarize_report
 from pharmradar.database import DEMO, connect
 
 
@@ -22,6 +22,26 @@ class ReportTests(unittest.TestCase):
         initialize(path, demo=True)
         self.db = connect(path)
         self.addCleanup(self.db.close)
+
+    def test_model_receives_one_bounded_source_only_on_request(self):
+        with patch(
+            "pharmradar.blocks.workbench.reports.request_json",
+            return_value={"summary": "MODEL_ONLY"},
+        ) as model:
+            hit = search(self.db, q="Белзутифан")["items"][0]
+            record = report_locator(self.db, hit["id"])
+            report = load_report(record)
+            model.assert_not_called()
+            with self.assertRaises(ValueError):
+                summarize_report(record, {"sections": []})
+            model.assert_not_called()
+            report["sections"][0]["text"] = "а" * 10000
+            result = summarize_report(record, report)
+            subject = model.call_args.args[1]
+            self.assertEqual(subject["key"], record["key"])
+            self.assertEqual(len(subject["sections"][0]["text"]), 6000)
+            self.assertEqual(result["summary"], "MODEL_ONLY")
+            self.assertNotIn("MODEL_ONLY", "\n".join(self.db.iterdump()))
 
     def test_manual_content_never_reaches_metadata_or_text_index(self):
         bundle = json.loads(DEMO.read_bytes())

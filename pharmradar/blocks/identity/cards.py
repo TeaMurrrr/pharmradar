@@ -6,6 +6,8 @@ from pathlib import Path
 from pharmradar.blocks.monitoring.records import clean_name, normalize
 from pharmradar.database import DEMO_INDEX
 
+from .spellings import spellings
+
 KINDS = ("drug", "disease")
 SCHEMA = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
 
@@ -64,10 +66,17 @@ def list_cards(db, kind, query="", *, limit=50, offset=0):
         """SELECT n.card_id FROM card_names n
            WHERE n.kind=? AND n.preferred=1 AND EXISTS (
                SELECT 1 FROM card_names a WHERE a.card_id=n.card_id
-               AND instr(a.normalized,?)>0
+               AND (instr(a.normalized,?)>0 OR a.normalized IN
+                    (SELECT value FROM json_each(?)))
            )
            ORDER BY n.normalized LIMIT ? OFFSET ?""",
-        (kind, normalize(" ".join(query.split())), limit, offset),
+        (
+            kind,
+            normalize(" ".join(query.split())),
+            json.dumps([normalize(n) for n in spellings(query)]),
+            limit,
+            offset,
+        ),
     ).fetchall()
     return [get_card(db, row["card_id"]) for row in rows]
 

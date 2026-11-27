@@ -71,7 +71,8 @@ function showDirectoryCard(card) {
   $("cards-pager").hidden = true;
   const events = el("button", "Показать связанные события", "outline");
   events.addEventListener("click", () => {
-    resetSearch({run: false});
+    if (card.kind === "disease") query.value = "";
+    else resetSearch({run: false});
     selectedCard = card;
     directory.close();
     applySearch();
@@ -81,20 +82,23 @@ function showDirectoryCard(card) {
   const form = el("form", "", "card-form");
   const options = el("fieldset");
   options.hidden = true;
-  options.append(el("legend", "Предложения Qwen"));
+  options.append(el("legend", "Варианты названия"));
   const manual = el("input");
   manual.id = "manual-alias";
   manual.maxLength = 240;
   const manualLabel = el("label", "Добавить алиас вручную");
   manualLabel.htmlFor = manual.id;
-  const suggest = el("button", "Подобрать через Qwen", "outline");
+  const suggest = el("button", "Варианты написания", "outline");
+  const model = el("button", "Запросить синонимы заболевания у Qwen", "outline");
+  model.type = "button";
   suggest.type = "button";
   const save = el("button", "Сохранить проверенные алиасы", "primary");
-  suggest.addEventListener("click", async () => {
+  async function getSuggestions(useModel) {
+    model.disabled = true;
     suggest.disabled = true;
-    status.textContent = "Qwen подбирает варианты…";
+    status.textContent = useModel ? "Qwen подбирает варианты…" : "Проверяем написания…";
     try {
-      const data = await cardRequest("/" + card.id + "/suggest", {});
+      const data = await cardRequest("/" + card.id + "/suggest", useModel ? {mode: "qwen"} : {});
       options.replaceChildren(el("legend", "Отметьте проверенные варианты"));
       for (const value of data.aliases) {
         const label = el("label", "", "alias-option");
@@ -110,8 +114,11 @@ function showDirectoryCard(card) {
       status.textContent = error.message;
     } finally {
       suggest.disabled = false;
+      model.disabled = false;
     }
-  });
+  }
+  suggest.addEventListener("click", () => getSuggestions(false));
+  model.addEventListener("click", () => getSuggestions(true));
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const aliases = Array.from(options.querySelectorAll(":checked"), item => item.value);
@@ -134,7 +141,9 @@ function showDirectoryCard(card) {
       save.disabled = false;
     }
   });
-  form.append(suggest, options, manualLabel, manual, save);
+  form.append(suggest);
+  if (card.kind === "disease") form.append(model);
+  form.append(options, manualLabel, manual, save);
   cardDetail.replaceChildren(
     el("h3", card.name), el("p", card.aliases.length
       ? "Алиасы · " + card.aliases.join(", ") : "Алиасы ещё не добавлены."),
@@ -143,6 +152,13 @@ function showDirectoryCard(card) {
 }
 
 if (local) {
+  $("pick-disease").hidden = false;
+  $("pick-disease").addEventListener("click", () => {
+    cardKind.value = "disease";
+    cardQuery.value = "";
+    directory.showModal();
+    listDirectory();
+  });
   $("open-cards").hidden = false;
   $("open-cards").addEventListener("click", () => {
     directory.showModal();
