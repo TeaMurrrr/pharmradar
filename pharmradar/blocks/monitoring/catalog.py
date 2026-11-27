@@ -6,6 +6,7 @@ import re
 from pharmradar.blocks.identity.cards import cards_by_event
 
 from .records import COUNTRIES, KINDS, day, normalize
+from .russia import RU_REGISTRATION
 
 DATE_TOKEN = re.compile(
     r"(?<!\w)(\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}[./]\d{4})(?!\w)"
@@ -78,7 +79,8 @@ def search(
     if since and until and day(since) >= day(until):
         raise ValueError("Конец периода должен быть позже начала")
     clauses, args = [], []
-    has_cards = db.execute("PRAGMA user_version").fetchone()[0] >= 3
+    schema = db.execute("PRAGMA user_version").fetchone()[0]
+    has_cards = schema >= 3
     if card is not None:
         if not has_cards or not isinstance(card, int) or card < 1:
             raise ValueError("Некорректная карточка")
@@ -131,35 +133,96 @@ def search(
             clauses.append("0")
     base = " FROM versions v JOIN heads h ON h.version_id=v.id"
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-    total = db.execute("SELECT count(*)" + base + where, args).fetchone()[0]
-    rows = db.execute(
-        """SELECT v.*,h.run_id,p.sha,p.retrieved,r.scope,r.note,r.status,
-        p.request FROM versions v
-        JOIN heads h ON h.version_id=v.id JOIN runs r ON r.id=h.run_id
-        JOIN pages p ON p.run_id=h.run_id AND p.seq=h.seq"""
+    if schema >= 4:
+        base += " JOIN event_keys e ON e.version_id=v.id"
+    key = "e.event_key" if schema >= 4 else "v.id"
+    total = db.execute(
+        f"SELECT count(DISTINCT {key})" + base + where, args
+    ).fetchone()[0]
+    # Выбираем представителя среди совпадений до применения LIMIT.
+    # Позднее добавляем даже те подтверждения, где термин поиска отсутствует.
+    chosen = db.execute(
+        f"""SELECT id,event_key FROM (
+            SELECT v.id,v.display_date,{key} AS event_key,
+            row_number() OVER (PARTITION BY {key}
+                ORDER BY v.display_date DESC,v.id DESC) AS pos"""
+        + base
         + where
-        + " ORDER BY v.display_date DESC,v.id DESC LIMIT ? OFFSET ?",
+        + """) WHERE pos=1
+            ORDER BY display_date DESC,id DESC LIMIT ? OFFSET ?""",
         (*args, limit, offset),
+    ).fetchall()
+    rows = db.execute(
+        f"""SELECT {key} AS event_key,v.*,h.run_id,p.sha,p.retrieved,
+        p.request,r.scope,r.status,r.adapter"""
+        + base
+        + f""" JOIN runs r ON r.id=h.run_id
+        JOIN pages p ON p.run_id=h.run_id AND p.seq=h.seq
+        WHERE {key} IN (SELECT value FROM json_each(?)) ORDER BY v.id""",
+        (json.dumps([r["event_key"] for r in chosen]),),
     ).fetchall()
     linked = (
         cards_by_event(db, [row["id"] for row in rows]) if has_cards else {}
     )
-    items = []
+    groups = {}
+    by_id = {}
     for row in rows:
-        data = json.loads(row["metadata"])
+        data = dict(
+            json.loads(row["metadata"]),
+            id=row["id"],
+            country=row["country"],
+            kind=row["kind"],
+            date=row["display_date"],
+            run=row["run_id"],
+            sha=row["sha"],
+            retrieved=row["retrieved"],
+            scope=row["scope"],
+            coverage=row["status"],
+        )
+        if row["adapter"] == RU_REGISTRATION:
+            data["links"].append(
+                {"title": "Исходная выгрузка ГРЛС", "url": row["request"]}
+            )
+        groups.setdefault(row["event_key"], []).append(data)
+        by_id[row["id"]] = data
+    items = []
+    for hit in chosen:
+        members = groups[hit["event_key"]]
+        representative = by_id[hit["id"]]
+        proofs = [
+            {
+                k: member[k]
+                for k in (
+                    "id",
+                    "source",
+                    "key",
+                    "published",
+                    "event_date",
+                    "run",
+                    "scope",
+                    "sha",
+                    "retrieved",
+                    "links",
+                )
+            }
+            for member in members
+        ]
+        cards = {
+            (c["id"], c["role"]): c
+            for m in members
+            for c in linked.get(m["id"], [])
+        }
+        links = {
+            link["url"]: link
+            for m in [representative, *members]
+            for link in m["links"]
+        }
         items.append(
             dict(
-                data,
-                id=row["id"],
-                country=row["country"],
-                kind=row["kind"],
-                date=row["display_date"],
-                run=row["run_id"],
-                sha=row["sha"],
-                retrieved=row["retrieved"],
-                scope=row["scope"],
-                coverage=row["status"],
-                cards=linked.get(row["id"], []),
+                representative,
+                links=list(links.values()),
+                cards=list(cards.values()),
+                confirmations=proofs,
             )
         )
     return {"items": items, "total": total, "offset": offset, "limit": limit}
@@ -218,7 +281,7 @@ def compare(db, older, newer):
 def report_locator(db, version_id):
     """Найти источник конкретной опубликованной версии по её локальному ID."""
     row = db.execute(
-        """SELECT v.metadata, v.country, v.kind, r.adapter, p.sha
+        """SELECT v.metadata, v.country, v.kind, r.adapter, p.sha,p.request
            FROM versions v JOIN observations o ON v.id=o.version_id
            JOIN runs r ON r.id=o.run_id
            JOIN pages p ON p.run_id=o.run_id AND p.seq=o.seq
@@ -232,6 +295,7 @@ def report_locator(db, version_id):
             country=row["country"],
             kind=row["kind"],
             adapter=row["adapter"],
+            request=row["request"],
             sha=row["sha"],
         )
     return None

@@ -6,6 +6,7 @@ from http.client import HTTPException
 from .adapters import ADAPTERS
 from .collection import sync
 from .records import day
+from .sources import ADAPTER_COUNTRIES
 
 
 def exclusive_end(last_day):
@@ -43,8 +44,8 @@ def missing_windows(db, adapter, start, until):
         yield cursor, until
 
 
-def load_period(db, first, last, kind="", *, collector=sync):
-    """Заполнить пробелы обоих источников США или выбранного типа.
+def load_period(db, first, last, kind="", *, country="", collector=sync):
+    """Заполнить пробелы реестров выбранной страны и типа.
 
     Один источник может завершиться неудачно. Сохраняем его ошибку
     отдельно и продолжаем независимые источники. Следующий запуск
@@ -56,8 +57,12 @@ def load_period(db, first, last, kind="", *, collector=sync):
     if kind and kind not in ADAPTERS.values():
         raise ValueError("Неизвестный тип события")
 
+    if country and country not in ADAPTER_COUNTRIES.values():
+        raise ValueError("Для страны нет автоматической догрузки")
     loaded, errors = [], []
     for adapter, stream_kind in ADAPTERS.items():
+        if country and ADAPTER_COUNTRIES[adapter] != country:
+            continue
         if kind and kind != stream_kind:
             continue
         # Закрываем курсор SELECT до начала сетевых запросов и записи.

@@ -1,8 +1,11 @@
 """Паспорта источников событий и способы пополнения локального индекса."""
 
 from .adapters import US_CRL, US_REGISTRATION, US_TRIALS
+from .russia import GRLS, GRLS_URL, RKI, RKI_URL, RU_REGISTRATION, RU_TRIALS
 
 SOURCES = {
+    "rki": ("RU", "trial", RKI, RKI_URL, RU_TRIALS),
+    "grls": ("RU", "registration", GRLS, GRLS_URL, RU_REGISTRATION),
     "ctgov": (
         "US",
         "trial",
@@ -68,6 +71,9 @@ SOURCES = {
 }
 
 
+ADAPTER_COUNTRIES = {a: c for c, _, _, _, a in SOURCES.values() if a}
+
+
 def source_overview(db):
     """Показать каждую базу отдельно, включая пока не загруженные."""
     items = []
@@ -84,7 +90,9 @@ def source_overview(db):
                 kind=kind,
                 name=name,
                 url=url,
-                mode="api" if adapter else "import",
+                mode=("registry" if country == "RU" else "api")
+                if adapter
+                else "import",
                 latest=dict(latest) if latest else None,
             )
         )

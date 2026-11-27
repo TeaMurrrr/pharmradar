@@ -63,11 +63,21 @@ class PeriodTests(unittest.TestCase):
 
         collector = Mock(side_effect=collect_empty)
         load_period(
-            self.db, "03/06/2025", "05/06/2025", "trial", collector=collector
+            self.db,
+            "03/06/2025",
+            "05/06/2025",
+            "trial",
+            country="US",
+            collector=collector,
         )
         collector.reset_mock()
         loaded = load_period(
-            self.db, "02/06/2025", "06/06/2025", "trial", collector=collector
+            self.db,
+            "02/06/2025",
+            "06/06/2025",
+            "trial",
+            country="US",
+            collector=collector,
         )
         self.assertEqual(len(loaded["runs"]), 2)
         self.assertEqual(
@@ -76,13 +86,22 @@ class PeriodTests(unittest.TestCase):
         )
         collector.reset_mock()
         load_period(
-            self.db, "2/6/2025", "6/6/2025", "trial", collector=collector
+            self.db,
+            "2/6/2025",
+            "6/6/2025",
+            "trial",
+            country="US",
+            collector=collector,
         )
         collector.assert_not_called()
         # Завершённая проверка протоколов не покрывает действия FDA.
         failing = Mock(side_effect=TimeoutError("offline"))
         result = load_period(
-            self.db, "03/06/2025", "05/06/2025", collector=failing
+            self.db,
+            "03/06/2025",
+            "05/06/2025",
+            country="US",
+            collector=failing,
         )
         self.assertEqual(result["errors"][0]["source"], US_REGISTRATION)
         self.assertEqual(

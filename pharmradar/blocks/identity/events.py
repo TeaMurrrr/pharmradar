@@ -1,0 +1,78 @@
+"""Идентификаторы отдельных событий и их документальных подтверждений."""
+
+import json
+import re
+
+from pharmradar.blocks.monitoring.russia import GRLS, GUID, RKI
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS event_keys (
+    version_id INTEGER PRIMARY KEY REFERENCES versions(id),
+    event_key TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS event_members ON event_keys(event_key);
+"""
+# Ручное сопоставление решения по показанию mCSPC с письмом по заявке.
+# https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2025/212099Orig1s008ltr.pdf
+FDA_NOTICE = (
+    "https://www.fda.gov/drugs/cancer-approvals/"
+    "fda-approves-darolutamide-metastatic-castration-sensitive-prostate-cancer"
+)
+
+
+def event_identity(country, kind, data):
+    """Вернуть общий ключ только для документально опознаваемого действия."""
+    source, key = data["source"], data["key"]
+    ref = data.get("event_ref")
+    if ref:
+        source, key = ref["source"], ref["key"]
+    elif (
+        country == "RU"
+        and kind == "registration"
+        and re.fullmatch(
+            r"grls/.+/(registration|cancellation)/\d{4}-\d{2}-\d{2}", key
+        )
+        and key.rsplit("/", 1)[1] == data["event_date"]
+    ):
+        source = GRLS
+    elif (
+        country == "RU"
+        and kind == "trial"
+        and (
+            data["type_label"].split(" · ")[0] == "Разрешение на КИ"
+            and re.fullmatch("rki/" + GUID, key)
+        )
+    ):
+        source = RKI
+    elif (
+        country == "US"
+        and kind == "trial"
+        and data["type_label"].startswith("КИ · ")
+        and re.fullmatch(r"NCT[0-9]{8}", data["study_id"] or "")
+        and key == f"{data['study_id']}/{data['published']}"
+        and data["published"]
+    ):
+        source = "ClinicalTrials.gov"
+    elif country == "US" and kind == "registration":
+        if (
+            re.fullmatch(
+                r"(NDA|ANDA|BLA)\d+/[A-Z]+/\d+/\d{4}-\d{2}-\d{2}", key
+            )
+            and key.rsplit("/", 1)[1] == data["event_date"]
+        ):
+            source = "Drugs@FDA"
+        elif (
+            source == "FDA"
+            and key == "darolutamide-20250603"
+            and any(link["url"] == FDA_NOTICE for link in data["links"])
+        ):
+            source, key = "Drugs@FDA", "NDA212099/SUPPL/8/2025-06-03"
+    return json.dumps([country, kind, source, key], ensure_ascii=False)
+
+
+def index_event(db, version_id, country, kind, data):
+    """Сохранить связь подтверждения с событием внутри транзакции среза."""
+    db.execute(
+        "INSERT OR REPLACE INTO event_keys VALUES(?,?)",
+        (version_id, event_identity(country, kind, data)),
+    )

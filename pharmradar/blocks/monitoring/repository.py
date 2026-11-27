@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from pharmradar.blocks.identity.cards import link_version
+from pharmradar.blocks.identity.events import index_event
 from pharmradar.database import DEMO_INDEX, connect
 
 from .migration import prepare_schema
@@ -23,7 +24,7 @@ SCHEMA = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
 
 
 def now():
-    """Единая временная шкала для загрузок всех трёх юрисдикций."""
+    """Единая временная шкала для загрузок всех юрисдикций."""
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
@@ -99,6 +100,7 @@ def observe(db, run, seq, raw):
             (version_id, index_terms(data, run["country"], run["kind"])),
         )
         link_version(db, version_id, data)
+        index_event(db, version_id, *identity[:2], data)
     db.execute(
         "INSERT OR IGNORE INTO observations VALUES(?,?,?)",
         (run["id"], seq, version_id),

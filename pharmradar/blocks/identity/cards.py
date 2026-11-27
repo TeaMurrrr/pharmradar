@@ -149,10 +149,9 @@ def cards_by_event(db, ids):
     rows = db.execute(
         """SELECT e.version_id,e.card_id,e.role,n.spelling,n.kind
            FROM event_cards e JOIN card_names n ON n.card_id=e.card_id
-           WHERE n.preferred=1 AND e.version_id IN ("""
-        + ",".join("?" for _ in ids)
-        + ") ORDER BY n.kind,n.normalized,e.role",
-        ids,
+           WHERE n.preferred=1 AND e.version_id IN (SELECT value
+           FROM json_each(?)) ORDER BY n.kind,n.normalized,e.role""",
+        (json.dumps(ids),),
     )
     for row in rows:
         result[row["version_id"]].append(

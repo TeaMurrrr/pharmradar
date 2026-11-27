@@ -3,6 +3,7 @@
 from datetime import date, datetime, timedelta, timezone
 
 from pharmradar.blocks.monitoring.records import COUNTRIES
+from pharmradar.blocks.monitoring.sources import ADAPTER_COUNTRIES
 
 
 def day_label(value):
@@ -29,7 +30,7 @@ def coverage_text(rows):
         kind = "КИ" if row["kind"] == "trial" else "регистрация"
         lines.append(f"{country} · {kind} · {states[row['status']]}")
         scope = row["scope"]
-        if scope and row.get("adapter", "").startswith(("ctgov", "drugsfda")):
+        if scope and row.get("adapter") in ADAPTER_COUNTRIES:
             start, until = scope.split("/")
             last = date.fromisoformat(until) - timedelta(days=1)
             scope = f"{day_label(start)} – {day_label(last.isoformat())}"
@@ -55,4 +56,10 @@ def search_text(result):
         )
         identifier = item["study_id"] or item["key"]
         lines.append(f"  {identifier} · {item['links'][0]['url']}")
+        if len(item.get("confirmations", [])) > 1:
+            for proof in item["confirmations"]:
+                lines.append(
+                    f"  {proof['source']} · {proof['key']} · "
+                    f"{proof['links'][0]['url']}"
+                )
     return "\n".join(lines)

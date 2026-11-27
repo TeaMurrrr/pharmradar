@@ -46,8 +46,10 @@ class SourceTests(unittest.TestCase):
             )
         packet = json.dumps(dict(scope="Пример", streams=streams)).encode()
         with self.db:
-            self.assertEqual(import_bundle(self.db, packet, "sample"), 12)
-        self.assertEqual(search(self.db)["total"], 12)
+            self.assertEqual(
+                import_bundle(self.db, packet, "sample"), len(SOURCES)
+            )
+        self.assertEqual(search(self.db)["total"], len(SOURCES))
         self.assertTrue(
             all(
                 item["latest"]["status"] == "partial"

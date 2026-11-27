@@ -7,6 +7,7 @@ from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from . import russia
 from .adapters import (
     ADAPTERS,
     PARSERS,
@@ -17,6 +18,7 @@ from .adapters import (
 )
 from .records import day, record_data
 from .repository import new_run, now, observe, save_page
+from .sources import ADAPTER_COUNTRIES
 
 
 def fetch(url):
@@ -28,6 +30,8 @@ def fetch(url):
     for attempt in range(3):
         delay = 2**attempt
         try:
+            if url.startswith(russia.RKI_URL + "?"):
+                return russia.fetch_rki(url)
             with urlopen(request, timeout=25) as response:
                 return response.read(), response.status
         except HTTPError as exc:
@@ -101,7 +105,7 @@ def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
                 (rid,),
             )
         else:
-            rid = new_run(db, "US", kind, adapter, scope)
+            rid = new_run(db, ADAPTER_COUNTRIES[adapter], kind, adapter, scope)
         run = db.execute("SELECT * FROM runs WHERE id=?", (rid,)).fetchone()
     seq, cursor = run["last_page"], run["cursor"]
     parse = PARSERS[adapter]
@@ -170,6 +174,12 @@ def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
                 else "Действия в Drugs@FDA по дате статуса заявки. "
                 "Purple Book отдельно."
             )
+            if adapter == russia.RU_TRIALS:
+                note = "Разрешения Минздрава по дате создания РКИ, все фазы."
+            if adapter == russia.RU_REGISTRATION:
+                note = (
+                    "Регистрация и аннулирование РУ по датам в выгрузке ГРЛС."
+                )
             if adapter == US_CRL:
                 note = "Публичные письма FDA по дате подписания."
             db.execute(

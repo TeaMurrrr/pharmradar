@@ -7,7 +7,7 @@ import unicodedata
 from datetime import date
 from urllib.parse import urlsplit
 
-COUNTRIES = {"US": "США", "JP": "Япония", "CN": "Китай"}
+COUNTRIES = {"US": "США", "JP": "Япония", "CN": "Китай", "RU": "Россия"}
 KINDS = {
     "trial": "клиническое исследование КИ",
     "registration": "регистрация регистрация препарата",
@@ -50,7 +50,7 @@ def required(obj, key):
 
 
 def stream_keys(stream):
-    """Проверить принадлежность к одному из шести потоков мониторинга."""
+    """Проверить принадлежность к одному из потоков мониторинга."""
     country, kind = stream.get("country"), stream.get("kind")
     if country not in COUNTRIES or kind not in KINDS:
         raise ValueError("Неизвестная страна или тип записи")
@@ -72,6 +72,15 @@ def record_data(raw):
         k: required(raw, k)
         for k in ("key", "source", "molecule", "type_label")
     }
+    if "event_ref" in raw:
+        ref = raw["event_ref"]
+        if not isinstance(ref, dict):
+            raise ValueError(
+                "event_ref должен указывать источник и ключ события"
+            )
+        data["event_ref"] = {
+            k: clean_name(ref.get(k)) for k in ("source", "key")
+        }
     for k in ("published", "event_date"):
         value = raw.get(k)
         data[k] = day(value).isoformat() if value is not None else None

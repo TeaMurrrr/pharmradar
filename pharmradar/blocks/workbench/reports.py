@@ -5,6 +5,7 @@ import json
 import re
 from urllib.parse import urlencode, urlsplit
 
+from pharmradar.blocks.monitoring import russia
 from pharmradar.blocks.monitoring.adapters import (
     CRL_API,
     CRL_FILENAME,
@@ -13,6 +14,7 @@ from pharmradar.blocks.monitoring.adapters import (
     US_TRIALS,
 )
 from pharmradar.blocks.monitoring.collection import fetch
+from pharmradar.blocks.monitoring.periods import exclusive_end
 from pharmradar.database import DEMO, DEMO_INDEX
 
 from .console import day_label
@@ -127,6 +129,60 @@ def crl_report(record, download):
     raise ValueError("FDA не вернула письмо с указанным именем")
 
 
+def rki_report(record, download):
+    """Проверить номер и дату разрешения перед показом цели и формы ЛП."""
+    url = record["links"][0]["url"]
+    if not re.fullmatch(re.escape(russia.BASE) + russia.DETAIL, url):
+        raise ValueError("Неизвестный адрес разрешения")
+    body, _ = download(url)
+    soup = russia.html(body)
+    heading = soup.select_one("#ctl00_plate_dvPKI")
+    stamp = day_label(record["event_date"]).replace("/", ".")
+    if not heading or heading.get_text(strip=True) != (
+        f"{record['subtitle']} ({stamp})"
+    ):
+        raise ValueError("РКИ вернул другое разрешение")
+    sections = []
+    for field, label in (
+        ("txtTarget", "Цель исследования"),
+        ("txtLF_Doz", "Лекарственная форма и дозировка"),
+    ):
+        node = soup.select_one("#ctl00_plate_" + field)
+        if node:
+            sections.append((label, node.get_text(strip=True)))
+    return record["subtitle"], sections, record["links"]
+
+
+def grls_report(record, download):
+    """Найти строки решения по номеру РУ, действию и дате в исходном архиве."""
+    url = record["request"]
+    if not re.fullmatch(re.escape(russia.BASE) + russia.ARCHIVE, url):
+        raise ValueError("Неизвестный адрес архива ГРЛС")
+    body, _ = download(url)
+    if hashlib.sha256(body).hexdigest() != record["sha"]:
+        raise ValueError("Источник заменил архив ГРЛС")
+    stamp = record["event_date"]
+    sections = []
+    for number, action, when, row in russia.grls_rows(
+        body, stamp, exclusive_end(stamp)
+    ):
+        if f"grls/{number}/{action}/{when}" == record["key"]:
+            for title, value in (
+                ("Держатель РУ", row[6]),
+                ("Торговое наименование", row[8]),
+                ("Формы выпуска", row[10]),
+            ):
+                if value and (title, value) not in sections:
+                    sections.append((title, value))
+    if not sections:
+        raise ValueError("Запись отсутствует в архиве ГРЛС")
+    return (
+        record["subtitle"],
+        sections,
+        [*record["links"], {"title": "Исходная выгрузка ГРЛС", "url": url}],
+    )
+
+
 def load_report(record, download=fetch):
     """Вернуть отчёт в память HTTP-запроса, без записи на диск или в SQLite.
 
@@ -135,7 +191,11 @@ def load_report(record, download=fetch):
     ссылку. Сетевые адаптеры строят URL только из реквизитов реестра.
     """
     adapter = record["adapter"]
-    if adapter == US_TRIALS:
+    if adapter == russia.RU_TRIALS:
+        origin, sections, links = rki_report(record, download)
+    elif adapter == russia.RU_REGISTRATION:
+        origin, sections, links = grls_report(record, download)
+    elif adapter == US_TRIALS:
         origin, sections, links = trial_report(record, download)
     elif adapter == US_REGISTRATION:
         origin, sections, links = fda_report(record, download)

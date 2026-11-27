@@ -11,7 +11,7 @@ if (demo) {
 }
 const form = $("search"), query = $("query"), country = $("country"), kind = $("kind");
 const sinceInput = $("since"), throughInput = $("through");
-const countries = {"США":"US", "Япония":"JP", "Китай":"CN"};
+const countries = {"США":"US", "Япония":"JP", "Китай":"CN", "Россия":"RU"};
 const labels = Object.fromEntries(Object.entries(countries).map(([label, code]) => [code, label]));
 const pageSize = 50;
 let offset = 0;
@@ -94,6 +94,22 @@ function eventDetails(r) {
   detail.append(el("h3","Запись источника"),el("p",[r.source, r.study_id, "Ключ "+r.key].filter(Boolean).join(" · ")));
   detail.append(el("p","Публикация — "+(displayDay(r.published) || "не указана")+". Событие — "+(displayDay(r.event_date) || "не указано")+
     ". Получено в каталог — "+displayTime(r.retrieved)+"."));
+  let reportId = r.id;
+  if (r.confirmations.length > 1) {
+    detail.append(el("h3","Подтверждения события"));
+    for (const proof of r.confirmations) {
+      const select = el("button","Открыть отчёт · " + proof.source,"outline");
+      select.type = "button";
+      select.addEventListener("click", () => {
+        reportId = proof.id;
+        loaded = false;
+        loadDetails();
+      });
+      detail.append(el("p",[proof.source, proof.key, "срез " + proof.run, proof.scope,
+        proof.published && "публикация " + displayDay(proof.published),
+        proof.event_date && "событие " + displayDay(proof.event_date)].filter(Boolean).join(" · ")), select);
+    }
+  }
   const links = el("div","","sources");
   for (const card of r.cards || []) {
     const button = el("button",card.name,"outline");
@@ -114,14 +130,18 @@ function eventDetails(r) {
   button.type = "button";
   const report = el("div","","event-report");
   report.setAttribute("aria-live","polite");
+  let pending;
   async function loadDetails() {
-    if (loaded || button.disabled) return;
+    if (loaded || pending === reportId) return;
+    const id = reportId;
+    pending = id;
     button.hidden = true;
     button.disabled = true;
     report.textContent = "Загружаем отчёт…";
     try {
-      const response = await fetch("/api/records/"+r.id+"/report",{cache:"no-store"});
+      const response = await fetch("/api/records/"+id+"/report",{cache:"no-store"});
       const data = await response.json();
+      if (reportId !== id) return;
       if (!response.ok) throw Error(data.error || "Не удалось загрузить отчёт");
       report.replaceChildren(el("h3",data.origin));
       for (const section of data.sections) {
@@ -136,10 +156,11 @@ function eventDetails(r) {
       }
       loaded = true;
     } catch (error) {
+      if (reportId !== id) return;
       report.textContent = error.message;
       button.hidden = false;
     } finally {
-      button.disabled = false;
+      if (pending === id) {pending = null; button.disabled = false;}
     }
   }
   button.addEventListener("click", loadDetails);
@@ -166,7 +187,7 @@ async function applySearch(start=0) {
     return;
   }
   $("load-period").hidden = !(local && bounds.since && bounds.through &&
-    (!country.value || countries[country.value] === "US"));
+    (!country.value || ["US","RU"].includes(countries[country.value])));
   if (!local) {
     // В автономном выпуске применяем те же точные даты и обе включительные
     // границы, что и в SQLite. Числа даты не участвуют в поиске слов.
@@ -261,7 +282,7 @@ async function showSources() {
       link.href = source.url;
       const title = el("h3");
       title.append(link);
-      const mode = source.mode === "api" ? "API" : "Импорт выгрузки";
+      const mode = source.mode === "registry" ? "Реестр Минздрава" : source.mode === "api" ? "API" : "Импорт выгрузки";
       const latest = source.latest;
       const status = latest ? states[latest.status] : "Нет отмеченных загрузок";
       panel.append(title, el("p", [labels[source.country], mode, status,
@@ -307,7 +328,7 @@ $("load-period").addEventListener("click", async () => {
   try {
     const response = await fetch("/api/period", {
       method:"POST", headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({...bounds, kind:kind.value})
+      body:JSON.stringify({...bounds, kind:kind.value, country:countries[country.value] || ""})
     });
     const data = await response.json();
     if (!response.ok) throw Error(data.error || "Ошибка загрузки");
@@ -369,6 +390,8 @@ $("prev").addEventListener("click",() => applySearch(Math.max(0,offset-pageSize)
 $("next").addEventListener("click",() => applySearch(offset+pageSize));
 $("open-about").addEventListener("click",showAbout);
 if (local) {
+  country.add(new Option("Россия","Россия"));
+  document.querySelector(".intro").textContent = "Клинические исследования и регистрационные события в России, США, Японии и Китае.";
   $("empty").querySelector("strong").textContent = "В каталоге совпадений нет";
   $("reset").textContent = "Показать весь каталог";
   $("about-title").textContent = "Источники и охват";

@@ -26,6 +26,7 @@ from .blocks.monitoring.catalog import (
 from .blocks.monitoring.collection import sync
 from .blocks.monitoring.periods import exclusive_end
 from .blocks.monitoring.repository import import_bundle, initialize
+from .blocks.monitoring.russia import RU_REGISTRATION, RU_TRIALS
 from .blocks.workbench.console import coverage_text, search_text
 from .blocks.workbench.web import serve
 from .database import DEFAULT_DB, connect
@@ -51,10 +52,12 @@ def _parse_args():
     )
     imp.add_argument("file", type=Path)
     collect = sub.add_parser(
-        "sync", help="обновить локальную базу из официальных API США"
+        "sync", help="обновить локальную базу из официальных реестров"
     )
     collect.add_argument(
-        "--source", choices=["ctgov", "fda", "crl", "all"], default="all"
+        "--source",
+        choices=["ctgov", "fda", "crl", "rki", "grls", "all"],
+        default="all",
     )
     collect.add_argument(
         "--restart",
@@ -65,7 +68,7 @@ def _parse_args():
     end = collect.add_mutually_exclusive_group(required=True)
     end.add_argument("--to", help="последний день включительно, ДД/ММ/ГГГГ")
     end.add_argument("--until", help="правая граница окна, исключительно")
-    report = sub.add_parser("coverage", help="показать покрытие шести потоков")
+    report = sub.add_parser("coverage", help="показать покрытие потоков")
     diff = sub.add_parser(
         "diff", help="сравнить два опубликованных среза одного потока"
     )
@@ -158,6 +161,8 @@ def main():
                     "ctgov": US_TRIALS,
                     "fda": US_REGISTRATION,
                     "crl": US_CRL,
+                    "rki": RU_TRIALS,
+                    "grls": RU_REGISTRATION,
                 }
                 failed = False
                 for source in (

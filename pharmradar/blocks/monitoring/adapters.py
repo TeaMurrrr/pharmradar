@@ -5,6 +5,7 @@ import re
 from datetime import datetime, timedelta
 from urllib.parse import quote, urlencode
 
+from . import russia
 from .records import day
 
 US_TRIALS = "ctgov-v2.1"
@@ -16,6 +17,8 @@ ADAPTERS = {
     US_TRIALS: "trial",
     US_REGISTRATION: "registration",
     US_CRL: "registration",
+    russia.RU_TRIALS: "trial",
+    russia.RU_REGISTRATION: "registration",
 }
 
 PAGE_SIZE = 50
@@ -25,6 +28,14 @@ def request_url(adapter, start, until, cursor):
     """Построить запрос к реестру для полуоткрытого окна [start, until)."""
     # Оба реестра принимают включительную правую границу. Вычитание
     # суток позволяет стыковать соседние окна без повторения даты.
+    if adapter == russia.RU_TRIALS:
+        return russia.rki_url(start, until, cursor)
+    if adapter == russia.RU_REGISTRATION:
+        if cursor is None:
+            return russia.GRLS_URL
+        if not re.fullmatch(russia.ARCHIVE, cursor):
+            raise ValueError("Неверный адрес архива ГРЛС")
+        return russia.BASE + cursor
     end = (day(until) - timedelta(days=1)).isoformat()
     if adapter == US_TRIALS:
         fields = (
@@ -228,6 +239,12 @@ def decode_page(adapter, body, status, cursor):
     """Вернуть страницу и указатель продолжения в формате её источника."""
     # ClinicalTrials.gov выдаёт непрозрачный pageToken, openFDA ждёт
     # смещение на число уже прочитанных заявок. Сохраняем его как текст.
+    if adapter == russia.RU_TRIALS:
+        return russia.decode_rki(body, cursor)
+    if adapter == russia.RU_REGISTRATION:
+        if cursor is None:
+            return None, russia.archive_path(body)
+        return body, None
     obj = json.loads(body)
     if not isinstance(obj, dict):
         raise ValueError("Источник вернул JSON неизвестного формата")
@@ -278,4 +295,6 @@ PARSERS = {
     US_TRIALS: trial_records,
     US_REGISTRATION: fda_records,
     US_CRL: crl_records,
+    russia.RU_TRIALS: russia.rki_records,
+    russia.RU_REGISTRATION: russia.grls_records,
 }

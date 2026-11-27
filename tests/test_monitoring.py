@@ -81,7 +81,7 @@ class CatalogueTests(unittest.TestCase):
                 None,
             )
             self.assertEqual(search(self.db, offset=4)["items"], [])
-            self.assertEqual(len(coverage(self.db)), 6)
+            self.assertEqual(len(coverage(self.db)), 8)
             with self.assertRaises(ValueError):
                 search(self.db, on="2025-02-31")
 

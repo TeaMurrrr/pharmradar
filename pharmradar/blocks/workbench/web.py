@@ -95,6 +95,7 @@ class Handler(BaseHTTPRequestHandler):
                 "since",
                 "through",
                 "kind",
+                "country",
             }:
                 raise ValueError("Неверные параметры периода")
             if not self.server.period_lock.acquire(blocking=False):
@@ -106,6 +107,7 @@ class Handler(BaseHTTPRequestHandler):
                         params.get("since"),
                         params.get("through"),
                         params.get("kind", ""),
+                        country=params.get("country", ""),
                     )
             finally:
                 self.server.period_lock.release()
