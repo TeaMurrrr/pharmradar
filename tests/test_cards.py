@@ -111,6 +111,9 @@ class CardsTests(unittest.TestCase):
             data = json.loads(request.data)
             self.assertEqual(data["model"], MODEL)
             self.assertEqual(
+                request.get_header("User-agent"), "Pharmradar/1.0"
+            )
+            self.assertEqual(
                 request.get_header("Authorization"), "Bearer test"
             )
             self.assertNotIn("test", request.data.decode())

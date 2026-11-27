@@ -56,10 +56,15 @@ def propose_aliases(card, *, opener=urlopen):
         "reasoning_effort": "none",
         "max_completion_tokens": 800,
     }
+    # Cloudflare отклоняет запросы со стандартным User-Agent urllib.
     request = Request(
         ENDPOINT,
         data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "User-Agent": "Pharmradar/1.0",
+        },
         method="POST",
     )
     request.add_unredirected_header("Authorization", "Bearer " + _key())
