@@ -24,14 +24,18 @@ def missing_windows(db, adapter, start, until):
     выборки не доказывают полноту автоматической проверки этих дат.
     """
     rows = db.execute(
-        """SELECT DISTINCT scope FROM runs
-           WHERE adapter=? AND status='complete' ORDER BY scope""",
+        """SELECT scope, max(date(started)) AS checked_day FROM runs
+           WHERE adapter=? AND status='complete'
+           GROUP BY scope ORDER BY scope""",
         (adapter,),
     )
     cursor = start
     for row in rows:
         left, right = row["scope"].split("/")
-        if right <= cursor:
+        # В день начала среза ещё могут появиться записи. Даже если при
+        # сборе указали будущий конец, окончательно покрыты прошедшие дни.
+        right = min(right, row["checked_day"]) if row["checked_day"] else left
+        if left >= right or right <= cursor:
             continue
         if left >= until:
             break

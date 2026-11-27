@@ -23,6 +23,7 @@ def coverage_text(rows):
         "unavailable": "недоступно",
         "interrupted": "сбор прерван",
         "running": "идёт загрузка",
+        "restart_required": "требуется повторная загрузка",
     }
     lines = []
     for row in rows:

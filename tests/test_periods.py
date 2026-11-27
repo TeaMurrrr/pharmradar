@@ -11,10 +11,15 @@ from pharmradar.blocks.monitoring.adapters import (
     US_REGISTRATION,
     US_TRIALS,
 )
-from pharmradar.blocks.monitoring.catalog import search
+from pharmradar.blocks.monitoring.catalog import coverage, search
 from pharmradar.blocks.monitoring.collection import sync
-from pharmradar.blocks.monitoring.periods import exclusive_end, load_period
+from pharmradar.blocks.monitoring.periods import (
+    exclusive_end,
+    load_period,
+    missing_windows,
+)
 from pharmradar.blocks.monitoring.repository import initialize
+from pharmradar.blocks.workbench.console import coverage_text
 from pharmradar.blocks.workbench.web import Handler
 from pharmradar.database import connect
 
@@ -107,6 +112,37 @@ class PeriodTests(unittest.TestCase):
         self.assertEqual(
             [call.args[1] for call in failing.call_args_list],
             [US_REGISTRATION, US_CRL],
+        )
+
+    def test_unfinished_calendar_days_can_be_checked_again(self):
+        rid = sync(
+            self.db,
+            US_TRIALS,
+            "2025-06-01",
+            "2025-06-10",
+            downloader=lambda url: (b'{"studies":[]}', 200),
+        )
+        with self.db:
+            self.db.execute(
+                "UPDATE runs SET started=?, finished=? WHERE id=?",
+                (
+                    "2025-06-03T22:00:00+00:00",
+                    "2025-06-04T00:01:00+00:00",
+                    rid,
+                ),
+            )
+        self.assertEqual(
+            list(
+                missing_windows(self.db, US_TRIALS, "2025-06-01", "2025-06-10")
+            ),
+            [("2025-06-03", "2025-06-10")],
+        )
+        with self.db:
+            self.db.execute(
+                "UPDATE runs SET status='restart_required' WHERE id=?", (rid,)
+            )
+        self.assertIn(
+            "требуется повторная загрузка", coverage_text(coverage(self.db))
         )
 
     def test_existing_python_imports_reach_new_packages(self):

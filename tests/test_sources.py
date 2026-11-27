@@ -12,7 +12,7 @@ from pharmradar.blocks.monitoring.collection import sync
 from pharmradar.blocks.monitoring.repository import import_bundle, initialize
 from pharmradar.blocks.monitoring.sources import SOURCES, source_overview
 from pharmradar.blocks.workbench.reports import load_report
-from pharmradar.database import connect
+from pharmradar.database import DEMO_INDEX, connect
 
 
 class SourceTests(unittest.TestCase):
@@ -56,6 +56,16 @@ class SourceTests(unittest.TestCase):
                 for item in source_overview(self.db)
             )
         )
+
+    def test_legacy_records_show_partial_coverage_only_for_named_source(self):
+        with self.db:
+            import_bundle(self.db, DEMO_INDEX.read_bytes(), "demo.json")
+        latest = {
+            row["code"]: row["latest"] for row in source_overview(self.db)
+        }
+        self.assertEqual(latest["nmpa"]["status"], "partial")
+        self.assertIsNone(latest["cde-registration"])
+        self.assertIsNone(latest["pmda"])
 
     def test_crl_numeric_application_and_deferred_document(self):
         letter = dict(

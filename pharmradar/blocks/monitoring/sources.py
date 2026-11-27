@@ -79,9 +79,18 @@ def source_overview(db):
     items = []
     for code, (country, kind, name, url, adapter) in SOURCES.items():
         latest = db.execute(
-            """SELECT scope,status,note,finished FROM runs
-               WHERE adapter IN (?, ?) ORDER BY id DESC LIMIT 1""",
-            (adapter, "import:" + code),
+            """SELECT scope,
+                      CASE WHEN adapter='manual-v1' THEN 'partial'
+                           ELSE status END AS status, note,finished
+               FROM runs r WHERE country=? AND kind=? AND (
+                    adapter IN (?, ?) OR (
+                    adapter='manual-v1' AND status IN ('complete','partial')
+                    AND EXISTS (
+                        SELECT 1 FROM observations o
+                        JOIN versions v ON v.id=o.version_id
+                        WHERE o.run_id=r.id AND v.source=?)))
+               ORDER BY r.id DESC LIMIT 1""",
+            (country, kind, adapter, "import:" + code, name),
         ).fetchone()
         items.append(
             dict(
