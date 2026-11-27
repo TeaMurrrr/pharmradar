@@ -127,6 +127,21 @@ def trial_records(page, start, until):
                 *conditions,
                 *[a for i in drugs for a in i.get("otherNames", [])],
             ],
+            entities=[
+                *[
+                    dict(
+                        kind="drug",
+                        name=i["name"],
+                        role="intervention",
+                        aliases=i.get("otherNames", []),
+                    )
+                    for i in drugs
+                ],
+                *[
+                    dict(kind="disease", name=name, role="condition")
+                    for name in conditions
+                ],
+            ],
             links=[
                 dict(
                     title="Протокол " + nct,
@@ -156,6 +171,25 @@ def fda_records(page, start, until):
         brands = sorted(
             {p["brand_name"] for p in products if p.get("brand_name")}
         )
+        entities = []
+        for product in products:
+            ingredients = sorted(
+                {
+                    i["name"]
+                    for i in product.get("active_ingredients", [])
+                    if i.get("name")
+                }
+            )
+            if ingredients:
+                brand = product.get("brand_name")
+                entities.append(
+                    dict(
+                        kind="drug",
+                        role="listed",
+                        name=" + ".join(ingredients),
+                        aliases=[brand] if brand else [],
+                    )
+                )
         for s in app.get("submissions", []):
             stamp = s.get("submission_status_date", "")
             if not re.fullmatch(r"\d{8}", stamp):
@@ -185,6 +219,7 @@ def fda_records(page, start, until):
                 subtitle=number,
                 type_label=label,
                 aliases=brands,
+                entities=entities,
                 links=[dict(title="Запись Drugs@FDA · " + number, url=url)],
             )
 

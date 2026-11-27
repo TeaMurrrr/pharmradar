@@ -15,6 +15,28 @@
           "published": "2025-06-24",
           "event_date": null,
           "subtitle": "Belzutifan",
+          "entities": [
+            {
+              "kind": "drug",
+              "name": "Белзутифан",
+              "role": "listed",
+              "aliases": [
+                "Belzutifan"
+              ]
+            },
+            {
+              "kind": "disease",
+              "name": "Болезнь фон Гиппеля — Линдау",
+              "role": "condition",
+              "aliases": []
+            },
+            {
+              "kind": "disease",
+              "name": "Почечно-клеточный рак",
+              "role": "condition",
+              "aliases": []
+            }
+          ],
           "study_id": null,
           "aliases": [
             "болезнь фон Гиппеля Линдау рак почки почечно-клеточный рак Япония JP"
@@ -42,6 +64,22 @@
           "published": "2025-06-11",
           "event_date": null,
           "subtitle": "Диабет 2-го типа",
+          "entities": [
+            {
+              "kind": "drug",
+              "name": "Prusogliptin",
+              "role": "listed",
+              "aliases": [
+                "Прусоглиптин"
+              ]
+            },
+            {
+              "kind": "disease",
+              "name": "Сахарный диабет 2 типа",
+              "role": "condition",
+              "aliases": []
+            }
+          ],
           "study_id": null,
           "aliases": [
             "прусоглиптин сахарный диабет 2 типа Китай CN"
@@ -73,6 +111,27 @@
           "published": "2025-06-03",
           "event_date": null,
           "subtitle": "Darolutamide",
+          "entities": [
+            {
+              "kind": "drug",
+              "name": "Даролутамид",
+              "role": "listed",
+              "aliases": [
+                "Darolutamide",
+                "Nubeqa"
+              ]
+            },
+            {
+              "kind": "disease",
+              "name": "Рак предстательной железы",
+              "role": "condition",
+              "aliases": [
+                "Рак простаты",
+                "РПЖ",
+                "Prostate cancer"
+              ]
+            }
+          ],
           "study_id": null,
           "aliases": [
             "рак предстательной железы рак простаты РПЖ США US Nubeqa"
@@ -100,6 +159,26 @@
           "published": "2025-06-01",
           "event_date": null,
           "subtitle": "Pasritamig",
+          "entities": [
+            {
+              "kind": "drug",
+              "name": "Пасритамиг",
+              "role": "listed",
+              "aliases": [
+                "Pasritamig"
+              ]
+            },
+            {
+              "kind": "disease",
+              "name": "Рак предстательной железы",
+              "role": "condition",
+              "aliases": [
+                "Рак простаты",
+                "РПЖ",
+                "Prostate cancer"
+              ]
+            }
+          ],
           "study_id": "NCT04898634",
           "aliases": [
             "рак предстательной железы рак простаты РПЖ исследование I фаза США US"

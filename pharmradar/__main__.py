@@ -8,6 +8,14 @@ from contextlib import closing
 from http.client import HTTPException
 from pathlib import Path
 
+from .blocks.identity.aliases import propose_aliases
+from .blocks.identity.cards import (
+    KINDS,
+    add_aliases,
+    ensure_card,
+    get_card,
+    list_cards,
+)
 from .blocks.monitoring.adapters import US_CRL, US_REGISTRATION, US_TRIALS
 from .blocks.monitoring.catalog import (
     compare,
@@ -75,6 +83,21 @@ def _parse_args():
     )
     find.add_argument("--limit", type=int, default=50)
     find.add_argument("--offset", type=int, default=0)
+    find.add_argument("--card", type=int, help="ID карточки в справочнике")
+    cards = sub.add_parser("cards", help="открыть локальный справочник")
+    cards.add_argument("kind", choices=KINDS)
+    cards.add_argument("query", nargs="?", default="")
+    cards.add_argument("--offset", type=int, default=0)
+    create = sub.add_parser("add-card", help="добавить название в справочник")
+    create.add_argument("kind", choices=KINDS)
+    create.add_argument("name")
+    proposals = sub.add_parser(
+        "suggest-aliases", help="запросить алиасы у Qwen"
+    )
+    proposals.add_argument("card", type=int)
+    accept = sub.add_parser("add-aliases", help="сохранить проверенные алиасы")
+    accept.add_argument("card", type=int)
+    accept.add_argument("aliases", nargs="+")
     for command in (find, report):
         command.add_argument(
             "--format",
@@ -88,13 +111,31 @@ def main():
     """Выполнить операцию блока и вернуть код завершения для оболочки."""
     args = _parse_args()
     try:
-        if args.command in ("init", "serve", "import", "sync"):
+        if args.command in (
+            "init",
+            "serve",
+            "import",
+            "sync",
+            "cards",
+            "add-card",
+            "suggest-aliases",
+            "add-aliases",
+        ):
             initialize(args.db, demo=args.command in ("init", "serve"))
         if args.command == "init":
             print(args.db)
             return 0
         if args.command == "serve":
             serve(args.db, args.port)
+            return 0
+        if args.command in (
+            "cards",
+            "add-card",
+            "suggest-aliases",
+            "add-aliases",
+        ):
+            result = _card_command(args)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0
         with closing(
             connect(
@@ -167,6 +208,7 @@ def main():
                             "through",
                             "limit",
                             "offset",
+                            "card",
                         )
                     }
                     result = search(db, q=args.query, **filters)
@@ -186,6 +228,24 @@ def main():
         print(f"Ошибка: {err}", file=sys.stderr)
         return 1
     return 0
+
+
+def _card_command(args):
+    """Провести локальное чтение, запись или отдельный запрос к Qwen."""
+    write = args.command in ("add-card", "add-aliases")
+    with closing(connect(args.db, reader=not write)) as db, db:
+        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        if args.command == "cards":
+            return list_cards(db, args.kind, args.query, offset=args.offset)
+        if args.command == "add-card":
+            return get_card(db, ensure_card(db, args.kind, args.name))
+        if args.command == "add-aliases":
+            add_aliases(db, args.card, args.aliases)
+            return get_card(db, args.card)
+        card = get_card(db, args.card)
+        if card is None:
+            raise ValueError("Карточка не найдена")
+    return {"card": card, "aliases": propose_aliases(card)}
 
 
 if __name__ == "__main__":

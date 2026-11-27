@@ -6,6 +6,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
+from pharmradar.blocks.identity.cards import link_version
 from pharmradar.database import DEMO_INDEX, connect
 
 from .migration import prepare_schema
@@ -97,6 +98,7 @@ def observe(db, run, seq, raw):
             "INSERT INTO terms(rowid,text) VALUES(?,?)",
             (version_id, index_terms(data, run["country"], run["kind"])),
         )
+        link_version(db, version_id, data)
     db.execute(
         "INSERT OR IGNORE INTO observations VALUES(?,?,?)",
         (run["id"], seq, version_id),

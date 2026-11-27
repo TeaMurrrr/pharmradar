@@ -179,3 +179,16 @@ html[data-demo] .catalog-entry { display: none; }
 .catalog-entry p { margin: .8rem 0 1rem; }
 .catalog-entry .primary { display: inline-block; text-decoration: none; }
 .catalog-entry code { overflow-wrap: anywhere; }
+
+.catalog-actions { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+.catalog-actions[hidden], #open-cards[hidden] { display: none; }
+#cards { width: min(36rem, 88vw); max-height: 85vh; }
+#cards > form[method="dialog"] { margin-top: 1rem; }
+#card-list { padding-left: 1.15rem; }
+#card-list:empty { display: none; }
+.card-form { display: grid; gap: .5rem; margin-top: 1rem; }
+.card-form > button { justify-self: start; }
+.card-form input:not([type="checkbox"]) {
+  border: 1px solid var(--line); border-radius: .4rem; padding: .5rem;
+}
+.alias-option { display: flex; gap: .5rem; align-items: baseline; }

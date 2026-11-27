@@ -3,6 +3,8 @@
 import json
 import re
 
+from pharmradar.blocks.identity.cards import cards_by_event
+
 from .records import COUNTRIES, KINDS, day, normalize
 
 DATE_TOKEN = re.compile(
@@ -52,6 +54,7 @@ def search(
     through="",
     limit=50,
     offset=0,
+    card=None,
 ):
     """Найти текущие версии и вернуть страницу вместе с первоисточниками.
 
@@ -75,6 +78,14 @@ def search(
     if since and until and day(since) >= day(until):
         raise ValueError("Конец периода должен быть позже начала")
     clauses, args = [], []
+    has_cards = db.execute("PRAGMA user_version").fetchone()[0] >= 3
+    if card is not None:
+        if not has_cards or not isinstance(card, int) or card < 1:
+            raise ValueError("Некорректная карточка")
+        clauses.append(
+            "v.id IN (SELECT version_id FROM event_cards WHERE card_id=?)"
+        )
+        args.append(card)
     q = q.strip()
     # Отделяем дату от слов запроса. Так «03/06/2025 пасритамиг»
     # сочетает точный фильтр по дате и поиск по наименованию.
@@ -106,10 +117,16 @@ def search(
     elif q:
         tokens = re.findall(r"[^\W_]+", normalize(q))
         if tokens:
-            clauses.append(
-                "v.id IN (SELECT rowid FROM terms WHERE terms MATCH ?)"
-            )
+            match = "v.id IN (SELECT rowid FROM terms WHERE terms MATCH ?)"
             args.append(" AND ".join(f'"{word}"*' for word in tokens))
+            if has_cards:
+                match = (
+                    "(" + match + " OR v.id IN (SELECT e.version_id "
+                    "FROM event_cards e JOIN card_names n "
+                    "ON n.card_id=e.card_id WHERE n.normalized=?))"
+                )
+                args.append(normalize(" ".join(q.split())))
+            clauses.append(match)
         else:
             clauses.append("0")
     base = " FROM versions v JOIN heads h ON h.version_id=v.id"
@@ -123,6 +140,9 @@ def search(
         + where
         + " ORDER BY v.display_date DESC,v.id DESC LIMIT ? OFFSET ?",
         (*args, limit, offset),
+    ).fetchall()
+    linked = (
+        cards_by_event(db, [row["id"] for row in rows]) if has_cards else {}
     )
     items = []
     for row in rows:
@@ -139,6 +159,7 @@ def search(
                 retrieved=row["retrieved"],
                 scope=row["scope"],
                 coverage=row["status"],
+                cards=linked.get(row["id"], []),
             )
         )
     return {"items": items, "total": total, "offset": offset, "limit": limit}

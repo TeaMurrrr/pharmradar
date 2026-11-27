@@ -87,6 +87,33 @@ def record_data(raw):
     ):
         raise ValueError("aliases должен содержать список названий")
     data["aliases"] = aliases
+    if "entities" in raw:
+        entities = raw["entities"]
+        if not isinstance(entities, list):
+            raise ValueError("entities должен содержать список объектов")
+        data["entities"] = []
+        for item in entities:
+            if not isinstance(item, dict):
+                raise ValueError("В entities ожидается объект")
+            kind, role = item.get("kind"), item.get("role")
+            if (kind, role) not in (
+                ("drug", "listed"),
+                ("drug", "intervention"),
+                ("disease", "condition"),
+            ):
+                raise ValueError("Неизвестный тип или роль объекта")
+            name = clean_name(item.get("name"))
+            names = item.get("aliases", [])
+            if not isinstance(names, list):
+                raise ValueError("У объекта нужен список алиасов")
+            data["entities"].append(
+                dict(
+                    kind=kind,
+                    role=role,
+                    name=name,
+                    aliases=[clean_name(alias) for alias in names],
+                )
+            )
     links = raw.get("links")
     if not isinstance(links, list) or not links:
         raise ValueError("У записи должен быть источник")
@@ -100,6 +127,14 @@ def record_data(raw):
             raise ValueError("Укажите HTTP(S) ссылку на источник")
         data["links"].append({"title": required(link, "title"), "url": url})
     return data
+
+
+def clean_name(value):
+    if isinstance(value, str):
+        name = " ".join(value.split())
+        if 0 < len(name) <= 240 and any(c.isalnum() for c in name):
+            return name
+    raise ValueError("Ожидается название длиной до 240 символов")
 
 
 def encode_metadata(data):

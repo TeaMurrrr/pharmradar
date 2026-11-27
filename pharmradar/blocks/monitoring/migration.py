@@ -3,6 +3,9 @@
 import json
 import sqlite3
 
+from pharmradar.blocks.identity.cards import SCHEMA as IDENTITY_SCHEMA
+from pharmradar.blocks.identity.cards import restore_links
+
 from .records import encode_metadata, index_terms, record_data
 
 
@@ -89,9 +92,9 @@ def prepare_schema(db, schema):
         with db:
             db.execute("BEGIN IMMEDIATE")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version > 2:
+            if version > 3:
                 raise ValueError("База создана более новой версией приложения")
-            if version == 2:
+            if version == 3:
                 return
             legacy = db.execute(
                 "SELECT 1 FROM sqlite_master "
@@ -99,11 +102,13 @@ def prepare_schema(db, schema):
             ).fetchone()
             if legacy:
                 migrate_archive(db, schema)
-            else:
+            elif version < 2:
                 create_tables(db, schema)
+            create_tables(db, IDENTITY_SCHEMA)
+            restore_links(db)
             if db.execute("PRAGMA foreign_key_check").fetchone():
                 raise ValueError("Нарушены связи при обновлении базы")
-            db.execute("PRAGMA user_version=2")
+            db.execute("PRAGMA user_version=3")
     finally:
         db.execute("PRAGMA foreign_keys=ON")
     if legacy:

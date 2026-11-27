@@ -16,6 +16,7 @@ const labels = Object.fromEntries(Object.entries(countries).map(([label, code]) 
 const pageSize = 50;
 let offset = 0;
 let request;
+let selectedCard;
 
 function normalize(text) {
   return text.normalize("NFKC").toLocaleLowerCase("ru").replaceAll("ё","е")
@@ -35,8 +36,9 @@ const preview = Array.from(document.querySelectorAll("#list details"), card => {
 });
 
 function markResults(count, matched, status) {
-  const filtered = query.value.trim() || country.value || kind.value || sinceInput.value || throughInput.value;
-  $("results-title").textContent = filtered ? "Результаты поиска" : local ? "События" : "События учебного выпуска";
+  const filtered = selectedCard || query.value.trim() || country.value || kind.value || sinceInput.value || throughInput.value;
+  $("results-title").textContent = selectedCard ? "События · " + selectedCard.name :
+    filtered ? "Результаты поиска" : local ? "События" : "События учебного выпуска";
   $("list").hidden = count === 0;
   $("empty").hidden = count !== 0;
   $("status").textContent = status;
@@ -93,6 +95,12 @@ function eventDetails(r) {
   detail.append(el("p","Публикация — "+(displayDay(r.published) || "не указана")+". Событие — "+(displayDay(r.event_date) || "не указано")+
     ". Получено в каталог — "+displayTime(r.retrieved)+"."));
   const links = el("div","","sources");
+  for (const card of r.cards || []) {
+    const button = el("button",card.name,"outline");
+    button.type = "button";
+    button.addEventListener("click", () => openCard(card.id));
+    links.append(button);
+  }
   for (const source of r.links) {
     const a = el("a",source.title);
     a.href = source.url;
@@ -198,6 +206,7 @@ async function applySearch(start=0) {
   request = controller;
   const params = new URLSearchParams({q:query.value,country:countries[country.value] || "",kind:kind.value,
     ...bounds,limit:String(pageSize),offset:String(offset)});
+  if (selectedCard) params.set("card",selectedCard.id);
   $("status").textContent = "Поиск в локальной базе…";
   try {
     const response = await fetch("/api/search?"+params,{signal:controller.signal,cache:"no-store"});
@@ -218,13 +227,16 @@ async function applySearch(start=0) {
   }
 }
 
-function resetSearch() {
+function resetSearch({run = true} = {}) {
+  selectedCard = null;
   form.reset();
   country.value = kind.value = "";
   clearPeriodInputs();
   preview.forEach(({card}) => {card.open = false;});
-  applySearch();
-  query.focus();
+  if (run) {
+    applySearch();
+    query.focus();
+  }
 }
 
 async function showAbout() {
@@ -283,8 +295,8 @@ $("import-index").addEventListener("change", async event => {
   }
 });
 
-form.addEventListener("submit", e => {e.preventDefault(); applySearch();});
-query.addEventListener("input", () => {if (!query.value) applySearch();});
+form.addEventListener("submit", e => {e.preventDefault(); selectedCard = null; applySearch();});
+query.addEventListener("input", () => {selectedCard = null; if (!query.value) applySearch();});
 for (const field of [country,kind]) field.addEventListener("change", () => applySearch());
 $("load-period").addEventListener("click", async () => {
   const bounds = dateRange(sinceInput.value, throughInput.value);
@@ -349,7 +361,7 @@ $("clear-period").addEventListener("click", () => {
   sinceInput.focus();
 });
 for (const button of document.querySelectorAll("[data-query]")) {
-  button.addEventListener("click", () => {query.value = button.dataset.query; applySearch();});
+  button.addEventListener("click", () => {selectedCard = null; query.value = button.dataset.query; applySearch();});
 }
 $("clear").addEventListener("click",resetSearch);
 $("reset").addEventListener("click",resetSearch);

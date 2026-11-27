@@ -9,6 +9,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock
 from urllib.parse import parse_qs, urlsplit
 
+from pharmradar.blocks.identity.aliases import propose_aliases
+from pharmradar.blocks.identity.cards import (
+    add_aliases,
+    ensure_card,
+    get_card,
+    list_cards,
+)
 from pharmradar.blocks.monitoring.catalog import (
     coverage,
     report_locator,
@@ -51,7 +58,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         """Запустить догрузку по явному запросу локального интерфейса."""
-        if self.path not in ("/api/period", "/api/import"):
+        operation = re.fullmatch(
+            r"/api/cards/([0-9]{1,18})/(suggest|aliases)", self.path
+        )
+        if (
+            self.path not in ("/api/period", "/api/import", "/api/cards")
+            and not operation
+        ):
             return self.json({"error": "Команда не найдена"}, 404)
         # Только наша страница может инициировать запись и внешние GET
         # к реестрам. Обычный поиск и открытие ссылки остаются чтением.
@@ -69,13 +82,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"error": "Ожидается JSON"}, 415)
         try:
             size = int(self.headers.get("Content-Length", 0))
-            limit = 5_000_000 if self.path == "/api/import" else 2048
+            limit = 5_000_000 if self.path == "/api/import" else 16_384
             if not 0 < size <= limit:
                 raise ValueError("Некорректный размер запроса")
             body = self.rfile.read(size)
             if self.path == "/api/import":
                 return self.import_metadata(body)
             params = json.loads(body)
+            if self.path == "/api/cards" or operation:
+                return self.update_card(params, operation)
             if not isinstance(params, dict) or params.keys() - {
                 "since",
                 "through",
@@ -100,6 +115,35 @@ class Handler(BaseHTTPRequestHandler):
         except sqlite3.Error:
             self.json({"error": "Локальная база недоступна"}, 503)
 
+    def update_card(self, params, operation):
+        """Создать карточку, запросить варианты или сохранить выбранные."""
+        if not isinstance(params, dict):
+            raise ValueError("Ожидается объект")
+        if not operation:
+            if params.keys() != {"kind", "name"}:
+                raise ValueError("Укажите тип и название карточки")
+            with closing(connect(self.server.db_path)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                card = get_card(
+                    db, ensure_card(db, params["kind"], params["name"])
+                )
+            return self.json(card)
+        card_id = int(operation[1])
+        if operation[2] == "aliases":
+            aliases = params.get("aliases")
+            if not isinstance(aliases, list) or not 1 <= len(aliases) <= 24:
+                raise ValueError("Укажите от 1 до 24 алиасов")
+            with closing(connect(self.server.db_path)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                add_aliases(db, card_id, aliases)
+                card = get_card(db, card_id)
+            return self.json(card)
+        with closing(connect(self.server.db_path, reader=True)) as db:
+            card = get_card(db, card_id)
+        if card is None:
+            return self.json({"error": "Карточка не найдена"}, 404)
+        return self.json({"aliases": propose_aliases(card)})
+
     def import_metadata(self, body):
         """Атомарно опубликовать поисковые поля разрешённой выгрузки."""
         with closing(connect(self.server.db_path)) as db, db:
@@ -122,7 +166,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_body(
                     html.encode(), "text/html; charset=utf-8"
                 )
-            if path.path in ("/search.js", "/period.js", "/styles.css"):
+            if path.path in (
+                "/search.js",
+                "/period.js",
+                "/cards.js",
+                "/styles.css",
+            ):
                 mime = (
                     "text/javascript"
                     if path.path.endswith(".js")
@@ -167,6 +216,22 @@ class Handler(BaseHTTPRequestHandler):
             # один снимок, пока SQL получает количество и страницу выдачи.
             with closing(connect(self.server.db_path, reader=True)) as db:
                 db.execute("BEGIN")
+                if path.path == "/api/cards":
+                    params = parse_qs(path.query, max_num_fields=4)
+                    return self.json(
+                        list_cards(
+                            db,
+                            params.get("kind", ["drug"])[-1],
+                            params.get("q", [""])[-1],
+                            offset=int(params.get("offset", ["0"])[-1]),
+                        )
+                    )
+                card = re.fullmatch(r"/api/cards/([0-9]{1,18})", path.path)
+                if card:
+                    result = get_card(db, int(card[1]))
+                    if result is None:
+                        return self.json({"error": "Карточка не найдена"}, 404)
+                    return self.json(result)
                 if path.path == "/api/search":
                     params = {
                         k: v[-1]
@@ -184,9 +249,10 @@ class Handler(BaseHTTPRequestHandler):
                         "through",
                         "limit",
                         "offset",
+                        "card",
                     }:
                         raise ValueError("Неизвестный параметр поиска")
-                    for key in ("limit", "offset"):
+                    for key in ("limit", "offset", "card"):
                         if key in params:
                             params[key] = int(params[key])
                     return self.json(search(db, **params))

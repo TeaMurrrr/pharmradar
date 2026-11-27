@@ -1,0 +1,177 @@
+"use strict";
+
+const directory = $("cards");
+const cardKind = $("card-kind");
+const cardQuery = $("card-query");
+const directoryStatus = $("cards-status");
+const cardDetail = $("card-detail");
+const cardList = $("card-list");
+let directoryOffset = 0;
+let directoryVersion = 0;
+
+async function cardRequest(path, data) {
+  const response = await fetch("/api/cards" + path, data === undefined ? {
+    cache: "no-store"
+  } : {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(data)
+  });
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error);
+  return result;
+}
+
+async function listDirectory(start = 0) {
+  const version = ++directoryVersion;
+  directoryOffset = start;
+  directoryStatus.textContent = "Читаем справочник…";
+  cardDetail.replaceChildren();
+  cardList.replaceChildren();
+  $("cards-pager").hidden = true;
+  const params = new URLSearchParams({kind: cardKind.value, q: cardQuery.value, offset: start});
+  try {
+    const cards = await cardRequest("?" + params);
+    if (version !== directoryVersion) return;
+    directoryStatus.textContent = cards.length ? "" : "Карточки не найдены.";
+    for (const card of cards) {
+      const row = el("li");
+      const button = el("button", card.name, "text-button");
+      button.addEventListener("click", () => showDirectoryCard(card));
+      row.append(button);
+      cardList.append(row);
+    }
+    $("cards-pager").hidden = start === 0 && cards.length < 50;
+    $("cards-prev").disabled = start === 0;
+    $("cards-next").disabled = cards.length < 50;
+  } catch (error) {
+    if (version === directoryVersion) directoryStatus.textContent = error.message;
+  }
+}
+
+async function openCard(id) {
+  if (!directory.open) directory.showModal();
+  const version = ++directoryVersion;
+  cardList.replaceChildren();
+  cardDetail.replaceChildren();
+  $("cards-pager").hidden = true;
+  directoryStatus.textContent = "Открываем карточку…";
+  try {
+    const card = await cardRequest("/" + id);
+    if (version === directoryVersion) showDirectoryCard(card);
+  } catch (error) {
+    if (version === directoryVersion) directoryStatus.textContent = error.message;
+  }
+}
+
+function showDirectoryCard(card) {
+  ++directoryVersion;
+  directoryStatus.textContent = "";
+  cardKind.value = card.kind;
+  cardList.replaceChildren();
+  $("cards-pager").hidden = true;
+  const events = el("button", "Показать связанные события", "outline");
+  events.addEventListener("click", () => {
+    resetSearch({run: false});
+    selectedCard = card;
+    directory.close();
+    applySearch();
+  });
+  const status = el("p");
+  status.setAttribute("role", "status");
+  const form = el("form", "", "card-form");
+  const options = el("fieldset");
+  options.hidden = true;
+  options.append(el("legend", "Предложения Qwen"));
+  const manual = el("input");
+  manual.id = "manual-alias";
+  manual.maxLength = 240;
+  const manualLabel = el("label", "Добавить алиас вручную");
+  manualLabel.htmlFor = manual.id;
+  const suggest = el("button", "Подобрать через Qwen", "outline");
+  suggest.type = "button";
+  const save = el("button", "Сохранить проверенные алиасы", "primary");
+  suggest.addEventListener("click", async () => {
+    suggest.disabled = true;
+    status.textContent = "Qwen подбирает варианты…";
+    try {
+      const data = await cardRequest("/" + card.id + "/suggest", {});
+      options.replaceChildren(el("legend", "Отметьте проверенные варианты"));
+      for (const value of data.aliases) {
+        const label = el("label", "", "alias-option");
+        const check = el("input");
+        check.type = "checkbox";
+        check.value = value;
+        label.append(check, document.createTextNode(value));
+        options.append(label);
+      }
+      options.hidden = data.aliases.length === 0;
+      status.textContent = data.aliases.length ? "" : "Новых вариантов нет.";
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      suggest.disabled = false;
+    }
+  });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const aliases = Array.from(options.querySelectorAll(":checked"), item => item.value);
+    if (manual.value.trim()) aliases.push(manual.value.trim());
+    if (!aliases.length) {
+      status.textContent = "Введите алиас или отметьте проверенный вариант.";
+      return;
+    }
+    save.disabled = true;
+    try {
+      const updated = await cardRequest("/" + card.id + "/aliases", {aliases});
+      if (form.isConnected) {
+        showDirectoryCard(updated);
+        directoryStatus.textContent = "Алиасы сохранены.";
+      }
+      if (query.value || selectedCard) applySearch(offset);
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      save.disabled = false;
+    }
+  });
+  form.append(suggest, options, manualLabel, manual, save);
+  cardDetail.replaceChildren(
+    el("h3", card.name), el("p", card.aliases.length
+      ? "Алиасы · " + card.aliases.join(", ") : "Алиасы ещё не добавлены."),
+    events, form, status
+  );
+}
+
+if (local) {
+  $("open-cards").hidden = false;
+  $("open-cards").addEventListener("click", () => {
+    directory.showModal();
+    listDirectory();
+  });
+  $("cards-search").addEventListener("submit", event => {
+    event.preventDefault();
+    listDirectory();
+  });
+  cardKind.addEventListener("change", () => listDirectory());
+  $("cards-prev").addEventListener("click", () => listDirectory(directoryOffset - 50));
+  $("cards-next").addEventListener("click", () => listDirectory(directoryOffset + 50));
+  $("new-card").addEventListener("click", async event => {
+    const name = cardQuery.value.trim();
+    if (!name) {
+      directoryStatus.textContent = "Введите название карточки.";
+      cardQuery.focus();
+      return;
+    }
+    const button = event.currentTarget;
+    button.disabled = true;
+    const version = ++directoryVersion;
+    try {
+      const card = await cardRequest("", {kind: cardKind.value, name});
+      if (version === directoryVersion) showDirectoryCard(card);
+    } catch (error) {
+      if (version === directoryVersion) directoryStatus.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+}

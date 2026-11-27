@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="styles.css">
   <script defer src="period.js"></script>
   <script defer src="search.js"></script>
+  <script defer src="cards.js"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -22,7 +23,10 @@
 
   <header class="top"><div class="wrap bar">
     <a class="brand" href="./index.html" aria-label="Фармрадар, главная"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-radar"/></svg></span>Фармрадар</a>
-    <button id="open-about" class="text-button" type="button"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>О выпуске</button>
+    <div class="catalog-actions">
+      <button id="open-cards" class="text-button" type="button" hidden>Справочник</button>
+      <button id="open-about" class="text-button" type="button"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>О выпуске</button>
+    </div>
   </div></header>
 
   <main class="wrap">
@@ -103,6 +107,24 @@
     </section>
   </main>
 
+  <dialog id="cards" aria-labelledby="cards-title">
+    <h2 id="cards-title">Справочник</h2>
+    <form id="cards-search" class="card-form">
+      <label for="card-kind">Тип карточки</label>
+      <select id="card-kind"><option value="drug">Препараты</option><option value="disease">Заболевания</option></select>
+      <label for="card-query">Название или алиас</label>
+      <input id="card-query" type="search" maxlength="240">
+      <div class="catalog-actions"><button class="outline">Найти</button><button id="new-card" class="outline" type="button">Добавить по названию</button></div>
+    </form>
+    <p id="cards-status" role="status"></p>
+    <ul id="card-list"></ul>
+    <div id="cards-pager" class="catalog-actions" hidden>
+      <button id="cards-prev" class="outline" type="button">Назад</button>
+      <button id="cards-next" class="outline" type="button">Далее</button>
+    </div>
+    <div id="card-detail"></div>
+    <form method="dialog"><button class="primary">Закрыть</button></form>
+  </dialog>
   <dialog id="about" aria-labelledby="about-title"><h2 id="about-title">О выпуске</h2><div id="historical-about"><p>Поиск работает по четырём карточкам из исторического отчёта за июнь 2025 года. Три карточки описывают новые события. Китайская публикация подтверждает ранее известное одобрение.</p><p>Дата в списке относится к публикации. Выборка собрана вручную. Охват всех реестров за период не измерялся.</p></div><section id="import-panel" hidden><label for="import-index">Импорт метаданных (JSON)</label><input type="file" id="import-index" accept=".json,application/json"><p id="import-status" role="status"></p></section><div id="coverage" hidden></div><form method="dialog"><button class="primary">Закрыть</button></form></dialog>
 </body>
 </html>
