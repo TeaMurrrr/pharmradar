@@ -85,9 +85,20 @@ def search(
     if card is not None:
         if not has_cards or not isinstance(card, int) or card < 1:
             raise ValueError("Некорректная карточка")
-        clauses.append(
-            "v.id IN (SELECT version_id FROM event_cards WHERE card_id=?)"
-        )
+        if schema >= 4:
+            # Заболевание может быть указано в одном подтверждении, а номер
+            # заявки — в другом. Устаревшие версии в группу не включаем.
+            clauses.append(
+                """e.event_key IN (
+                    SELECT k.event_key FROM event_cards c
+                    JOIN heads current ON current.version_id=c.version_id
+                    JOIN event_keys k ON k.version_id=c.version_id
+                    WHERE c.card_id=?)"""
+            )
+        else:
+            clauses.append(
+                "v.id IN (SELECT version_id FROM event_cards WHERE card_id=?)"
+            )
         args.append(card)
     q = q.strip()
     # Отделяем дату от слов запроса. Так «03/06/2025 пасритамиг»

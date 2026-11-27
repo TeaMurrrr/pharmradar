@@ -182,6 +182,7 @@ class RussiaTests(unittest.TestCase):
             "article",
             "Выпуск",
             aliases=["поисковый термин"],
+            entities=[dict(kind="disease", role="condition", name="Диагноз")],
             event_ref=dict(source=russia.RKI, key=one["key"]),
         )
         packet = json.dumps(
@@ -206,6 +207,25 @@ class RussiaTests(unittest.TestCase):
         proofs = found["items"][0]["confirmations"]
         self.assertEqual({r["key"] for r in proofs}, {one["key"], "article"})
         self.assertEqual(len(found["items"][0]["links"]), 2)
+        disease = found["items"][0]["cards"]
+        disease_id = next(c["id"] for c in disease if c["kind"] == "disease")
+        hits = search(self.db, q=one["key"], card=disease_id)
+        self.assertEqual(hits["total"], 1)
+        self.assertEqual(len(hits["items"][0]["confirmations"]), 2)
+        self.assertEqual(
+            search(self.db, q=two["key"], card=disease_id)["total"], 0
+        )
         first, second = (search(self.db, limit=1, offset=i) for i in (0, 1))
         self.assertEqual(first["total"], 2)
         self.assertNotEqual(first["items"][0]["id"], second["items"][0]["id"])
+
+        # Последняя версия сообщения больше не подтверждает это заболевание.
+        changed = json.loads(packet)
+        changed["streams"][0]["records"][-1]["entities"] = []
+        with self.db:
+            import_bundle(
+                self.db, json.dumps(changed).encode(), "correction.json"
+            )
+        self.assertEqual(
+            search(self.db, q=one["key"], card=disease_id)["total"], 0
+        )
