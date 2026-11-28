@@ -1,13 +1,15 @@
 """Транзакционный переход от архива документов к поисковому индексу."""
 
+import hashlib
 import json
 import sqlite3
 
 from pharmradar.blocks.identity.cards import SCHEMA as IDENTITY_SCHEMA
-from pharmradar.blocks.identity.cards import restore_links
+from pharmradar.blocks.identity.cards import link_version, restore_links
 from pharmradar.blocks.identity.events import SCHEMA as EVENT_SCHEMA
 from pharmradar.blocks.identity.events import index_event
 
+from .adapters import US_TRIALS
 from .records import encode_metadata, index_terms, record_data
 
 
@@ -25,7 +27,6 @@ def migrate_archive(db, schema):
     """Сохранить ключи, связи и историю, исключив тела страниц и отчёты."""
     db.execute("CREATE TEMP TABLE page_meta AS SELECT * FROM pages")
     db.execute("DROP TABLE pages")
-    db.execute("DROP TABLE blobs")
     db.execute("DROP TABLE terms")
     db.execute("ALTER TABLE versions RENAME COLUMN payload TO metadata")
     create_tables(db, schema)
@@ -84,6 +85,56 @@ def migrate_archive(db, schema):
     )
 
 
+def restore_trial_conditions(db, run_id, seq, body):
+    """Связать старые версии NCT с условиями из их проверенной страницы."""
+    page = db.execute(
+        """SELECT sha FROM pages JOIN runs ON runs.id=pages.run_id
+           WHERE run_id=? AND seq=? AND adapter=? AND status='complete'""",
+        (run_id, seq, US_TRIALS),
+    ).fetchone()
+    if not page or hashlib.sha256(body).hexdigest() != page["sha"]:
+        raise ValueError(
+            "Контрольная сумма или источник страницы КИ отличается"
+        )
+    # Сопоставляем только наблюдения этой страницы, включая дату версии.
+    # Эти же номера NCT у более свежего среза могут иметь другие условия.
+    rows = db.execute(
+        """SELECT v.id,v.study_id,v.display_date FROM observations o
+           JOIN versions v ON v.id=o.version_id
+           WHERE o.run_id=? AND o.seq=? AND v.source='ClinicalTrials.gov'
+           AND json_type(v.metadata,'$.entities') IS NULL""",
+        (run_id, seq),
+    )
+    versions = {(r["study_id"], r["display_date"]): r["id"] for r in rows}
+    if not versions:
+        return
+    for study in json.loads(body)["studies"]:
+        protocol = study["protocolSection"]
+        nct = protocol["identificationModule"]["nctId"]
+        posted = (
+            protocol.get("statusModule", {})
+            .get("lastUpdatePostDateStruct", {})
+            .get("date")
+        )
+        version = versions.get((nct, posted))
+        if version is None:
+            continue
+        conditions = protocol.get("conditionsModule", {}).get("conditions", [])
+        entities = [
+            {
+                "kind": "disease",
+                "role": "condition",
+                "name": name,
+                "aliases": [],
+            }
+            for name in conditions
+            if isinstance(name, str)
+            and len(name) <= 240
+            and any(c.isalnum() for c in name)
+        ]
+        link_version(db, version, {"entities": entities})
+
+
 def prepare_schema(db, schema):
     """Обновить схему под блокировкой; при ошибке откатить весь переход."""
     # Переопределяем pages без ссылки на blobs. В конце транзакции
@@ -109,6 +160,17 @@ def prepare_schema(db, schema):
             if version < 3:
                 create_tables(db, IDENTITY_SCHEMA)
                 restore_links(db)
+            if legacy:
+                for page in db.execute(
+                    """SELECT p.run_id,p.seq,b.body FROM pages p
+                       JOIN runs r ON r.id=p.run_id JOIN blobs b USING(sha)
+                       WHERE r.adapter=? AND r.status='complete'""",
+                    (US_TRIALS,),
+                ):
+                    restore_trial_conditions(
+                        db, page["run_id"], page["seq"], page["body"]
+                    )
+                db.execute("DROP TABLE blobs")
             create_tables(db, EVENT_SCHEMA)
             for row in db.execute(
                 "SELECT id,country,kind,metadata FROM versions"

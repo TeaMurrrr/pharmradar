@@ -7,12 +7,91 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
+from pharmradar.blocks.monitoring.adapters import US_TRIALS
 from pharmradar.blocks.monitoring.catalog import compare, search
-from pharmradar.blocks.monitoring.repository import SCHEMA, initialize, new_run
+from pharmradar.blocks.monitoring.migration import restore_trial_conditions
+from pharmradar.blocks.monitoring.repository import (
+    SCHEMA,
+    initialize,
+    new_run,
+    observe,
+    save_page,
+)
 from pharmradar.database import DEMO, connect
 
 
 class MigrationTests(unittest.TestCase):
+    def test_recover_conditions_only_from_matching_archived_version(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "old.db"
+            initialize(path)
+            nct, stamp = "NCT12345678", "2025-06-06"
+
+            def study(date, condition):
+                return {
+                    "protocolSection": {
+                        "identificationModule": {"nctId": nct},
+                        "statusModule": {
+                            "lastUpdatePostDateStruct": {"date": date}
+                        },
+                        "conditionsModule": {"conditions": [condition]},
+                        "descriptionModule": {"briefSummary": "ARCHIVE_ONLY"},
+                    }
+                }
+
+            body = json.dumps(
+                {
+                    "studies": [
+                        study("2025-06-05", "Другая версия"),
+                        study(stamp, "Заболевание"),
+                    ]
+                }
+            ).encode()
+            with closing(connect(path)) as db, db:
+                rid = new_run(
+                    db, "US", "trial", US_TRIALS, "2025-06-06/2025-06-07"
+                )
+                save_page(
+                    db, rid, 1, body, "https://clinicaltrials.gov/", 200, None
+                )
+                run = db.execute(
+                    "SELECT * FROM runs WHERE id=?", (rid,)
+                ).fetchone()
+                observe(
+                    db,
+                    run,
+                    1,
+                    dict(
+                        source="ClinicalTrials.gov",
+                        key=nct + "/" + stamp,
+                        molecule="Препарат",
+                        study_id=nct,
+                        published=stamp,
+                        type_label="КИ",
+                        links=[
+                            dict(title=nct, url="https://clinicaltrials.gov/")
+                        ],
+                    ),
+                )
+                db.execute(
+                    "UPDATE runs SET status='complete' WHERE id=?", (rid,)
+                )
+                with self.assertRaises(ValueError):
+                    restore_trial_conditions(db, rid, 1, body + b" ")
+                for _ in range(2):
+                    restore_trial_conditions(db, rid, 1, body)
+                hits = search(db, q="Заболевание")
+                self.assertEqual(hits["total"], 1)
+                self.assertEqual(search(db, q="Другая версия")["total"], 0)
+                self.assertEqual(
+                    db.execute(
+                        "SELECT count(*) FROM event_cards "
+                        "WHERE role='condition'"
+                    ).fetchone()[0],
+                    1,
+                )
+                self.assertNotIn("ARCHIVE_ONLY", "\n".join(db.iterdump()))
+
     def test_remove_raw_text_and_preserve_source_history(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "legacy.sqlite3"
