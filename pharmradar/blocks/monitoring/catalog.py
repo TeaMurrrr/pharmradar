@@ -4,7 +4,7 @@ import json
 import re
 
 from pharmradar.blocks.identity.cards import cards_by_event
-from pharmradar.blocks.identity.spellings import spellings
+from pharmradar.blocks.identity.spellings import query_translation, spellings
 
 from .records import COUNTRIES, KINDS, day, normalize
 from .russia import RU_REGISTRATION
@@ -131,8 +131,16 @@ def search(
     elif q:
         tokens = re.findall(r"[^\W_]+", normalize(q))
         if tokens:
+            fts = " AND ".join(f'"{word}"*' for word in tokens)
+            translation = (
+                query_translation(tokens[0]) if len(tokens) == 1 else None
+            )
+            # Общий запрос должен находить события на обоих языках,
+            # в том числе если название хранится только в реестре.
+            if translation is not None:
+                fts += f' OR "{translation}"*'
             match = "v.id IN (SELECT rowid FROM terms WHERE terms MATCH ?)"
-            args.append(" AND ".join(f'"{word}"*' for word in tokens))
+            args.append(fts)
             if has_cards:
                 # UNION даёт индексируемый список версий, даже если
                 # совпадение редкое и каталог содержит много записей.
@@ -143,7 +151,10 @@ def search(
                     JOIN event_cards c ON c.card_id=n.card_id
                     WHERE n.kind IN ('drug','disease') AND n.normalized IN
                     (SELECT value FROM json_each(?)))"""
-                args.append(json.dumps([normalize(n) for n in spellings(q)]))
+                names = [normalize(n) for n in spellings(q)]
+                if translation is not None:
+                    names.extend((tokens[0], translation))
+                args.append(json.dumps(names))
             clauses.append(match)
         else:
             clauses.append("0")

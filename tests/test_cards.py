@@ -31,8 +31,15 @@ class CardsTests(unittest.TestCase):
         self.path = Path(folder.name) / "cards.sqlite3"
         initialize(self.path)
 
-    def load_trial(self, db):
-        """Опубликовать протокол, содержащий только английские названия."""
+    def load_trial(
+        self,
+        db,
+        *,
+        nct="NCT04736199",
+        disease="Prostate cancer",
+        published="2025-06-03",
+    ):
+        """Опубликовать протокол с указанным названием заболевания."""
         bundle = {
             "scope": "Тестовый период",
             "streams": [
@@ -43,11 +50,11 @@ class CardsTests(unittest.TestCase):
                     "note": "Тестовый срез",
                     "records": [
                         {
-                            "key": "NCT04736199",
+                            "key": nct,
                             "source": "ClinicalTrials.gov",
                             "molecule": "Darolutamide / Placebo",
-                            "study_id": "NCT04736199",
-                            "published": "2025-06-03",
+                            "study_id": nct,
+                            "published": published,
                             "type_label": "КИ",
                             "entities": [
                                 dict(
@@ -62,7 +69,7 @@ class CardsTests(unittest.TestCase):
                                 ),
                                 dict(
                                     kind="disease",
-                                    name="Prostate cancer",
+                                    name=disease,
                                     role="condition",
                                 ),
                             ],
@@ -109,6 +116,42 @@ class CardsTests(unittest.TestCase):
             self.assertEqual(
                 list_cards(db, "drug", "даролу")[0]["id"], drug["id"]
             )
+
+    def test_cancer_search_keeps_distinct_diagnoses(self):
+        with closing(connect(self.path)) as db:
+            self.load_trial(db)
+            self.load_trial(
+                db,
+                nct="NCT04736200",
+                disease="Рак лёгкого",
+                published="2025-06-04",
+            )
+            self.load_trial(db, nct="NCT04736201", disease="Asthma")
+        with (
+            closing(connect(self.path, reader=True)) as db,
+            patch("socket.socket.connect", side_effect=AssertionError),
+        ):
+            for query in ("РАК", "cancer"):
+                with self.subTest(query=query):
+                    result = search(db, q=query)
+                    self.assertEqual(result["total"], 2)
+                    self.assertEqual(
+                        [r["study_id"] for r in result["items"]],
+                        ["NCT04736200", "NCT04736199"],
+                    )
+                    cards = list_cards(db, "disease", query)
+                    self.assertEqual(
+                        {c["name"] for c in cards},
+                        {"Prostate cancer", "Рак лёгкого"},
+                    )
+                    self.assertEqual(
+                        search(db, q=query, card=cards[0]["id"])["total"], 1
+                    )
+                    self.assertEqual(
+                        search(db, q=f"{query} 03/06/2025")["total"], 1
+                    )
+            self.assertEqual(search(db, q="рак лёгкого")["total"], 1)
+            self.assertEqual(search(db, q="prostate cancer")["total"], 1)
 
     def test_local_codes_and_explicit_model_gates(self):
         with closing(connect(self.path)) as db:
