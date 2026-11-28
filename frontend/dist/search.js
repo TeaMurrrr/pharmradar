@@ -102,9 +102,11 @@ function eventDetails(r) {
   detail.append(el("p","Публикация — "+(displayDay(r.published) || "не указана")+". Событие — "+(displayDay(r.event_date) || "не указано")+
     ". Получено в каталог — "+displayTime(r.retrieved)+"."));
   let reportId = r.id;
-  if (r.confirmations.length > 1) {
+  // Каталог старой версии API возвращает одну запись без confirmations.
+  const confirmations = Array.isArray(r.confirmations) ? r.confirmations : [];
+  if (confirmations.length > 1) {
     detail.append(el("h3","Подтверждения события"));
-    for (const proof of r.confirmations) {
+    for (const proof of confirmations) {
       const select = el("button","Открыть отчёт · " + proof.source,"outline");
       select.type = "button";
       select.addEventListener("click", () => {
@@ -174,7 +176,10 @@ function eventDetails(r) {
               method: "POST", headers: {"Content-Type":"application/json"}, body: "{}"
             });
             const result = await response.json();
-            if (!response.ok) throw Error(result.error);
+            if (response.status === 404 && result.error === "Команда не найдена") {
+              throw Error("Эта версия локального сервера не поддерживает отчёт Qwen. Перезапустите Фармрадар и обновите страницу.");
+            }
+            if (!response.ok) throw Error(result.error || "Ошибка при составлении отчёта (HTTP " + response.status + ")");
             summary.textContent = result.summary;
           } catch (error) {
             summary.textContent = error.message;
