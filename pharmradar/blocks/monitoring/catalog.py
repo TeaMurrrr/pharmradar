@@ -134,12 +134,15 @@ def search(
             match = "v.id IN (SELECT rowid FROM terms WHERE terms MATCH ?)"
             args.append(" AND ".join(f'"{word}"*' for word in tokens))
             if has_cards:
-                match = (
-                    "(" + match + " OR v.id IN (SELECT e.version_id "
-                    "FROM event_cards e JOIN card_names n "
-                    "ON n.card_id=e.card_id WHERE n.normalized IN "
-                    "(SELECT value FROM json_each(?))))"
-                )
+                # UNION даёт индексируемый список версий, даже если
+                # совпадение редкое и каталог содержит много записей.
+                match = """v.id IN (
+                    SELECT rowid FROM terms WHERE terms MATCH ?
+                    UNION
+                    SELECT c.version_id FROM card_names n
+                    JOIN event_cards c ON c.card_id=n.card_id
+                    WHERE n.kind IN ('drug','disease') AND n.normalized IN
+                    (SELECT value FROM json_each(?)))"""
                 args.append(json.dumps([normalize(n) for n in spellings(q)]))
             clauses.append(match)
         else:
@@ -152,19 +155,28 @@ def search(
     total = db.execute(
         f"SELECT count(DISTINCT {key})" + base + where, args
     ).fetchone()[0]
-    # Выбираем представителя среди совпадений до применения LIMIT.
-    # Позднее добавляем даже те подтверждения, где термин поиска отсутствует.
-    chosen = db.execute(
-        f"""SELECT id,event_key FROM (
-            SELECT v.id,v.display_date,{key} AS event_key,
-            row_number() OVER (PARTITION BY {key}
-                ORDER BY v.display_date DESC,v.id DESC) AS pos"""
+    if total <= offset:
+        return {"items": [], "total": total, "offset": offset, "limit": limit}
+    # Первое совпадение в сортировке представляет событие. Идём по
+    # индексу дат до конца нужной страницы, пропуская повторы источников.
+    chosen, seen = [], set()
+    matches = db.execute(
+        f"SELECT v.id,{key} AS event_key"
         + base
         + where
-        + """) WHERE pos=1
-            ORDER BY display_date DESC,id DESC LIMIT ? OFFSET ?""",
-        (*args, limit, offset),
-    ).fetchall()
+        + " ORDER BY v.display_date DESC,v.id DESC",
+        args,
+    )
+    for row in matches:
+        if row["event_key"] in seen:
+            continue
+        seen.add(row["event_key"])
+        if len(seen) > offset:
+            chosen.append(row)
+            if len(chosen) == limit:
+                break
+    matches.close()
+    # Позднее добавляем даже те подтверждения, где термин поиска отсутствует.
     rows = db.execute(
         f"""SELECT {key} AS event_key,v.*,h.run_id,p.sha,p.retrieved,
         p.request,r.scope,r.status,r.adapter"""

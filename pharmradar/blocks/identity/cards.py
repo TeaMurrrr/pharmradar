@@ -3,7 +3,11 @@
 import json
 from pathlib import Path
 
-from pharmradar.blocks.monitoring.records import clean_name, normalize
+from pharmradar.blocks.monitoring.records import (
+    MAX_CARD_NAME,
+    clean_name,
+    normalize,
+)
 from pharmradar.database import DEMO_INDEX
 
 from .spellings import spellings
@@ -113,11 +117,11 @@ def _legacy_entities(data):
     return [
         {"kind": "drug", "name": name, "aliases": [], "role": "listed"}
         for name in names
-        if len(name) <= 240 and any(c.isalnum() for c in name)
+        if len(name) <= MAX_CARD_NAME and any(c.isalnum() for c in name)
     ]
 
 
-def link_version(db, version_id, data):
+def link_version(db, version_id, data, *, accept_aliases=True):
     """Связать версию с именами, выделенными адаптером или оператором."""
     entities = data.get("entities")
     if entities is None:
@@ -127,7 +131,10 @@ def link_version(db, version_id, data):
         if item["kind"] == "drug" and normalize(name) == "placebo":
             continue
         card_id = ensure_card(db, item["kind"], name)
-        add_aliases(db, card_id, item["aliases"], strict=False)
+        # Варианты написания из сетевого реестра относятся к записи.
+        # Глобальный алиас меняет привязку других записей и требует проверки.
+        if accept_aliases and item["aliases"]:
+            add_aliases(db, card_id, item["aliases"], strict=False)
         db.execute(
             "INSERT OR IGNORE INTO event_cards VALUES(?,?,?)",
             (version_id, card_id, item["role"]),
@@ -148,6 +155,23 @@ def restore_links(db):
             # Обогащаем старый учебный выпуск без изменения отпечатков.
             data["entities"] = sample["entities"]
         link_version(db, row["id"], data)
+
+
+def remove_unverified_aliases(db, versions):
+    """Оставить в справочнике имена с ручным основанием для привязки."""
+    observed, verified = set(), set()
+    for row in versions:
+        target = verified if row["manual"] else observed
+        for item in json.loads(row["metadata"])["entities"]:
+            target.update(
+                (item["kind"], normalize(alias)) for alias in item["aliases"]
+            )
+    # В старой схеме попадание сетевого алиаса в справочник само по себе
+    # не означало проверку оператором. Он остаётся доступен в поиске.
+    db.executemany(
+        "DELETE FROM card_names WHERE kind=? AND normalized=? AND preferred=0",
+        observed - verified,
+    )
 
 
 def cards_by_event(db, ids):

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from datetime import date
 from urllib.parse import urlencode, urlsplit
 
 from pharmradar.blocks.identity.aliases import request_json
@@ -10,9 +11,12 @@ from pharmradar.blocks.monitoring import russia
 from pharmradar.blocks.monitoring.adapters import (
     CRL_API,
     CRL_FILENAME,
+    FDA_PAGE_SIZE,
     US_CRL,
     US_REGISTRATION,
     US_TRIALS,
+    crl_applications,
+    crl_event_key,
 )
 from pharmradar.blocks.monitoring.collection import fetch
 from pharmradar.blocks.monitoring.periods import exclusive_end
@@ -114,19 +118,35 @@ def fda_report(record, download):
 
 def crl_report(record, download):
     """Показать размеченный FDA текст ровно одного опубликованного письма."""
-    name = record["key"]
-    if not CRL_FILENAME.fullmatch(name):
+    name = record["key"].split("/", 1)[0]
+    if not CRL_FILENAME.fullmatch(name) or not record["event_date"]:
         raise ValueError("Неверное имя письма FDA")
-    params = urlencode({"search": f'file_name:"{name}"'})
+    stamp = date.fromisoformat(record["event_date"]).strftime("%m/%d/%Y")
+    # openFDA по умолчанию возвращает одну запись. Берём все совпадения
+    # по файлу и дате, чтобы выделить письмо нужной заявки.
+    params = urlencode(
+        {
+            "search": f'file_name:"{name}" AND letter_date:"{stamp}"',
+            "limit": FDA_PAGE_SIZE,
+        }
+    )
     body, _ = download(CRL_API + "?" + params)
+    sections = []
+    key = crl_event_key(record)
     for letter in json.loads(body).get("results", []):
-        if letter["file_name"] == name:
-            sections = [
+        if letter["file_name"] == name and letter["letter_date"] == stamp:
+            applications = ", ".join(crl_applications(letter))
+            if key != "/".join((name, record["event_date"], applications)):
+                continue
+            for section in (
                 ("Заявитель", letter.get("company_name")),
                 ("Дата подписания", day_label(record["event_date"])),
                 ("Текст письма FDA", letter.get("text")),
-            ]
-            return "Публичное письмо FDA (CRL)", sections, record["links"]
+            ):
+                if section not in sections:
+                    sections.append(section)
+    if sections:
+        return "Публичное письмо FDA (CRL)", sections, record["links"]
     raise ValueError("FDA не вернула письмо с указанным именем")
 
 

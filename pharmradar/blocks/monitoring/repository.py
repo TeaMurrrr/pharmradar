@@ -18,7 +18,7 @@ from .records import (
     required,
     stream_keys,
 )
-from .sources import SOURCES
+from .sources import ADAPTER_COUNTRIES, SOURCES
 
 SCHEMA = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
 
@@ -78,8 +78,13 @@ def observe(db, run, seq, raw):
                           AND source_key=? AND fingerprint=?""",
         args,
     ).fetchone()
+    accept_aliases = run["adapter"] not in ADAPTER_COUNTRIES
     if version:
         version_id = version["id"]
+        if accept_aliases and any(
+            item["aliases"] for item in data.get("entities", [])
+        ):
+            link_version(db, version_id, data)
     else:
         version_id = db.execute(
             """INSERT INTO versions(country,kind,source,source_key,fingerprint,
@@ -99,7 +104,12 @@ def observe(db, run, seq, raw):
             "INSERT INTO terms(rowid,text) VALUES(?,?)",
             (version_id, index_terms(data, run["country"], run["kind"])),
         )
-        link_version(db, version_id, data)
+        link_version(
+            db,
+            version_id,
+            data,
+            accept_aliases=accept_aliases,
+        )
         index_event(db, version_id, *identity[:2], data)
     db.execute(
         "INSERT OR IGNORE INTO observations VALUES(?,?,?)",

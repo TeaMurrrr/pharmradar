@@ -12,6 +12,7 @@ KINDS = {
     "trial": "клиническое исследование КИ",
     "registration": "регистрация регистрация препарата",
 }
+MAX_CARD_NAME = 1024
 
 
 def normalize(text):
@@ -139,11 +140,12 @@ def record_data(raw):
 
 
 def clean_name(value):
+    """Сохранить полное название, включая многокомпонентный состав."""
     if isinstance(value, str):
         name = " ".join(value.split())
-        if 0 < len(name) <= 240 and any(c.isalnum() for c in name):
+        if 0 < len(name) <= MAX_CARD_NAME and any(c.isalnum() for c in name):
             return name
-    raise ValueError("Ожидается название длиной до 240 символов")
+    raise ValueError(f"Ожидается название длиной до {MAX_CARD_NAME} символов")
 
 
 def encode_metadata(data):
@@ -165,4 +167,6 @@ def index_terms(data, country, kind):
         KINDS[kind],
         *data["aliases"],
     ]
+    for entity in data.get("entities", []):
+        words.extend((entity["name"], *entity["aliases"]))
     return normalize(" ".join(words))

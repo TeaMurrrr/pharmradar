@@ -11,7 +11,8 @@ from .records import day
 US_TRIALS = "ctgov-v2.1"
 US_REGISTRATION = "drugsfda-v1"
 US_CRL = "openfda-crl-v1"
-CRL_FILENAME = re.compile(r"[A-Za-z0-9_. -]+\.pdf", re.IGNORECASE)
+CRL_SOURCE = "FDA Complete Response Letters"
+CRL_FILENAME = re.compile(r"[A-Za-z0-9_,. -]+\.pdf", re.IGNORECASE)
 CRL_API = "https://api.fda.gov/transparency/crl.json"
 ADAPTERS = {
     US_TRIALS: "trial",
@@ -22,9 +23,11 @@ ADAPTERS = {
 }
 
 PAGE_SIZE = 50
+FDA_PAGE_SIZE = 500
+TRIAL_PAGE_SIZE = 1000
 
 
-def request_url(adapter, start, until, cursor):
+def request_url(adapter, start, until, cursor, *, trial_size=TRIAL_PAGE_SIZE):
     """Построить запрос к реестру для полуоткрытого окна [start, until)."""
     # Оба реестра принимают включительную правую границу. Вычитание
     # суток позволяет стыковать соседние окна без повторения даты.
@@ -48,7 +51,7 @@ def request_url(adapter, start, until, cursor):
                 f"AREA[LastUpdatePostDate]RANGE[{start}, {end}] AND "
                 'AREA[LocationCountry]"United States"'
             ),
-            "pageSize": PAGE_SIZE,
+            "pageSize": trial_size,
             "format": "json",
             "fields": fields,
             "sort": "LastUpdatePostDate:asc",
@@ -67,7 +70,7 @@ def request_url(adapter, start, until, cursor):
             + urlencode(
                 {
                     "search": query,
-                    "limit": PAGE_SIZE,
+                    "limit": FDA_PAGE_SIZE,
                     "skip": cursor or 0,
                     "sort": "file_name:asc",
                 }
@@ -78,7 +81,7 @@ def request_url(adapter, start, until, cursor):
     params = {
         "search": f"submissions.submission_status_date:[{first} TO {last}]",
         "sort": "application_number:asc",
-        "limit": PAGE_SIZE,
+        "limit": FDA_PAGE_SIZE,
         "skip": cursor or 0,
     }
     return "https://api.fda.gov/drug/drugsfda.json?" + urlencode(params)
@@ -263,7 +266,7 @@ def decode_page(adapter, body, status, cursor):
 
 
 def crl_records(page, start, until):
-    """Индексировать подписанные письма по имени файла, без текста письма."""
+    """Индексировать письма по файлу, дате и заявкам, без текста."""
     for letter in page.get("results", []):
         stamp = datetime.strptime(letter["letter_date"], "%m/%d/%Y")
         event_date = stamp.date().isoformat()
@@ -272,16 +275,18 @@ def crl_records(page, start, until):
         name = letter["file_name"]
         if not CRL_FILENAME.fullmatch(name):
             raise ValueError("FDA вернула неизвестный идентификатор письма")
-        number = str(letter.get("application_number") or "")
+        numbers = crl_applications(letter)
         company = letter.get("company_name") or ""
         yield dict(
-            key=name,
-            source="FDA Complete Response Letters",
+            # В одном PDF FDA может собрать несколько писем. Сохраняем
+            # реквизиты каждого письма и каждой связанной заявки.
+            key="/".join((name, event_date, ", ".join(numbers))),
+            source=CRL_SOURCE,
             molecule="Вещество не указано",
-            subtitle=number or name,
+            subtitle=", ".join(numbers) or name,
             type_label="Письмо FDA (CRL)",
             event_date=event_date,
-            aliases=[company, number],
+            aliases=[company, *numbers],
             links=[
                 dict(
                     title="Письмо FDA (PDF)",
@@ -289,6 +294,30 @@ def crl_records(page, start, until):
                 )
             ],
         )
+
+
+def crl_applications(letter):
+    """Привести номера заявок одного письма к стабильному порядку."""
+    numbers = letter.get("application_number") or []
+    if not isinstance(numbers, list):
+        numbers = [numbers]
+    return sorted({str(number) for number in numbers})
+
+
+def crl_event_key(record):
+    """Получить ключ письма, включая старые записи с ключом из имени PDF."""
+    key = record["key"]
+    if not CRL_FILENAME.fullmatch(key) or not record["event_date"]:
+        return key
+    # В старой схеме subtitle хранил представление списка заявок
+    # или один номер. При отсутствии номера оставалось имя файла.
+    label = record["subtitle"]
+    numbers = re.findall(r"'([^']+)'", label)
+    if not numbers and label and label != key:
+        numbers = [label]
+    return "/".join(
+        (key, record["event_date"], ", ".join(sorted(set(numbers))))
+    )
 
 
 PARSERS = {

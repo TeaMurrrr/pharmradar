@@ -1,6 +1,6 @@
 """Паспорта источников событий и способы пополнения локального индекса."""
 
-from .adapters import US_CRL, US_REGISTRATION, US_TRIALS
+from .adapters import CRL_SOURCE, US_CRL, US_REGISTRATION, US_TRIALS
 from .russia import GRLS, GRLS_URL, RKI, RKI_URL, RU_REGISTRATION, RU_TRIALS
 
 SOURCES = {
@@ -23,7 +23,7 @@ SOURCES = {
     "crl": (
         "US",
         "registration",
-        "FDA Complete Response Letters",
+        CRL_SOURCE,
         "https://open.fda.gov/crltable/",
         US_CRL,
     ),

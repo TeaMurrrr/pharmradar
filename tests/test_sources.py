@@ -97,3 +97,43 @@ class SourceTests(unittest.TestCase):
         self.assertNotIn(letter["text"], "\n".join(self.db.iterdump()))
         report = load_report(report_locator(self.db, item["id"]), download)
         self.assertIn(letter["text"], str(report["sections"]))
+
+    def test_crl_file_can_contain_distinct_letters_on_the_same_date(self):
+        letter = dict(
+            file_name="123,456Orig1s000OtherActionLtrs.pdf",
+            application_number=["NDA 123"],
+            letter_date="01/17/2025",
+            text="First letter",
+        )
+        rows = [
+            letter,
+            dict(letter, application_number=["NDA 456"], text="Other NDA"),
+            dict(letter, letter_date="01/15/2025", text="Earlier letter"),
+            letter,
+        ]
+        response = json.dumps(
+            dict(results=rows, meta={"results": {"total": len(rows)}})
+        ).encode()
+
+        def download(url):
+            self.assertIn("limit=500", url)
+            return response, 200
+
+        for _ in range(2):
+            sync(
+                self.db,
+                US_CRL,
+                "2025-01-15",
+                "2025-01-18",
+                downloader=download,
+            )
+        self.assertEqual(search(self.db)["total"], 3)
+        result = search(self.db, on="17/01/2025")
+        self.assertEqual(result["total"], 2)
+        first = next(
+            item for item in result["items"] if item["subtitle"] == "NDA 123"
+        )
+        report = load_report(report_locator(self.db, first["id"]), download)
+        self.assertIn("First letter", str(report["sections"]))
+        self.assertNotIn("Other NDA", str(report["sections"]))
+        self.assertNotIn("Earlier letter", str(report["sections"]))

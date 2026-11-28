@@ -5,12 +5,14 @@ import time
 from email.utils import parsedate_to_datetime
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
 from . import russia
 from .adapters import (
     ADAPTERS,
     PARSERS,
+    TRIAL_PAGE_SIZE,
     US_CRL,
     US_TRIALS,
     decode_page,
@@ -110,8 +112,19 @@ def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
     seq, cursor = run["last_page"], run["cursor"]
     parse = PARSERS[adapter]
     try:
+        trial_size = TRIAL_PAGE_SIZE
+        if adapter == US_TRIALS and seq and cursor is not None:
+            # pageToken действителен для параметров исходной страницы.
+            # Продолжаем старые срезы с прежним размером страницы.
+            previous = db.execute(
+                "SELECT request FROM pages WHERE run_id=? AND seq=?",
+                (rid, seq),
+            ).fetchone()["request"]
+            trial_size = int(parse_qs(urlsplit(previous).query)["pageSize"][0])
         while seq == 0 or cursor is not None:
-            url = request_url(adapter, start, until, cursor)
+            url = request_url(
+                adapter, start, until, cursor, trial_size=trial_size
+            )
             body, code = downloader(url)
             page, next_cursor = decode_page(adapter, body, code, cursor)
             # Если изменилась структура ответа, следующий запуск

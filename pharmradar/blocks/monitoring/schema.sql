@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS observations (
  run_id INTEGER NOT NULL, seq INTEGER NOT NULL, version_id INTEGER NOT NULL REFERENCES versions,
  PRIMARY KEY(run_id, seq, version_id), FOREIGN KEY(run_id,seq) REFERENCES pages
 );
+CREATE INDEX IF NOT EXISTS observations_by_version
+ ON observations(version_id, run_id DESC, seq DESC);
+CREATE INDEX IF NOT EXISTS runs_by_scope ON runs(adapter, scope, id DESC);
 CREATE TABLE IF NOT EXISTS heads (
  country TEXT NOT NULL, kind TEXT NOT NULL, source TEXT NOT NULL, source_key TEXT NOT NULL,
  version_id INTEGER NOT NULL UNIQUE REFERENCES versions, run_id INTEGER NOT NULL, seq INTEGER NOT NULL,

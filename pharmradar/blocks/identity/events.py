@@ -3,6 +3,7 @@
 import json
 import re
 
+from pharmradar.blocks.monitoring.adapters import CRL_SOURCE, crl_event_key
 from pharmradar.blocks.monitoring.russia import GRLS, GUID, RKI
 
 SCHEMA = """
@@ -54,7 +55,9 @@ def event_identity(country, kind, data):
     ):
         source = "ClinicalTrials.gov"
     elif country == "US" and kind == "registration":
-        if (
+        if source == CRL_SOURCE:
+            key = crl_event_key(data)
+        elif (
             re.fullmatch(
                 r"(NDA|ANDA|BLA)\d+/[A-Z]+/\d+/\d{4}-\d{2}-\d{2}", key
             )

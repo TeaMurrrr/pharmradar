@@ -43,9 +43,9 @@ class CatalogueTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        path = Path(folder.name) / "test.sqlite3"
-        initialize(path, demo=True)
-        self.db = connect(path)
+        self.path = Path(folder.name) / "test.sqlite3"
+        initialize(self.path, demo=True)
+        self.db = connect(self.path)
         self.addCleanup(self.db.close)
 
     def test_offline_queries_and_date_meaning(self):
@@ -124,6 +124,53 @@ class CatalogueTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(self.db, 1, 2)
 
+    def test_protocol_alias_does_not_reassign_another_drug(self):
+        first = protocol("NCT12345678", "Test Drug A")
+        second = protocol("NCT11111111", "Test Drug B")
+        for study, disease in (
+            (first, "Condition A"),
+            (second, "Condition B"),
+        ):
+            study["protocolSection"]["conditionsModule"] = {
+                "conditions": [disease]
+            }
+        first["protocolSection"]["armsInterventionsModule"]["interventions"][
+            0
+        ]["otherNames"] = ["Test Drug B"]
+        page = json.dumps({"studies": [first, second]}).encode()
+
+        def download(url):
+            return page, 200
+
+        args = self.db, US_TRIALS, "2025-06-01", "2025-06-04"
+        # Имитируем базу, где сетевые алиасы добавлялись в справочник.
+        with patch(
+            "pharmradar.blocks.monitoring.repository.ADAPTER_COUNTRIES", {}
+        ):
+            sync(*args, downloader=download)
+        old = search(self.db, q="NCT11111111")["items"][0]
+        with self.db:
+            self.db.execute("PRAGMA user_version=4")
+        initialize(self.path)
+        sync(*args, downloader=download)
+        for nct, drug, condition in (
+            ("NCT12345678", "Test Drug A", "Condition A"),
+            ("NCT11111111", "Test Drug B", "Condition B"),
+        ):
+            item = search(self.db, q=nct)["items"][0]
+            self.assertEqual(
+                {(c["name"], c["role"]) for c in item["cards"]},
+                {(drug, "intervention"), (condition, "condition")},
+            )
+            for card in item["cards"]:
+                result = search(self.db, card=card["id"])
+                self.assertEqual(result["total"], 1)
+                self.assertEqual(result["items"][0]["study_id"], nct)
+        self.assertEqual(search(self.db, q="Test Drug B")["total"], 2)
+        self.assertEqual(
+            search(self.db, q="NCT11111111")["items"][0]["id"], old["id"]
+        )
+
     def test_checkpoint_skip_filters_and_retry(self):
         a = protocol("NCT12345678", "Probe")
         b = protocol("NCT11111111", "Second")
@@ -155,8 +202,15 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(search(self.db)["total"], 4)
         self.assertEqual(coverage(self.db)[0]["status"], "interrupted")
 
+        with self.db:
+            self.db.execute(
+                "UPDATE pages SET request=replace(request,'pageSize=1000',"
+                "'pageSize=50') WHERE run_id=5"
+            )
+
         def resume(url):
             self.assertIn("pageToken=second", url)
+            self.assertIn("pageSize=50", url)
             return page2, 200
 
         rid = sync(*args, downloader=resume)
@@ -183,10 +237,13 @@ class CatalogueTests(unittest.TestCase):
         )
 
     def test_fda_application_actions_have_their_own_dates(self):
+        ingredients = ["Probe", "A" * 120, "B" * 120]
         rows = [
             {
                 "application_number": "NDA000001",
-                "products": [{"active_ingredients": [{"name": "Probe"}]}],
+                "products": [
+                    {"active_ingredients": [{"name": n} for n in ingredients]}
+                ],
                 "submissions": [
                     {
                         "submission_type": "ORIG",
@@ -212,6 +269,10 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(hits["total"], 1)
         self.assertEqual(hits["items"][0]["published"], None)
         self.assertEqual(hits["items"][0]["date"], "2025-06-02")
+        self.assertEqual(
+            hits["items"][0]["cards"][0]["name"],
+            " + ".join(sorted(ingredients)),
+        )
         empty = b'{"error":{"code":"NOT_FOUND","message":"No matches found!"}}'
         rid = sync(
             self.db,

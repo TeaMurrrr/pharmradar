@@ -5,12 +5,19 @@ import json
 import sqlite3
 
 from pharmradar.blocks.identity.cards import SCHEMA as IDENTITY_SCHEMA
-from pharmradar.blocks.identity.cards import link_version, restore_links
+from pharmradar.blocks.identity.cards import (
+    link_version,
+    remove_unverified_aliases,
+    restore_links,
+)
 from pharmradar.blocks.identity.events import SCHEMA as EVENT_SCHEMA
 from pharmradar.blocks.identity.events import index_event
 
-from .adapters import US_TRIALS
-from .records import encode_metadata, index_terms, record_data
+from .adapters import CRL_SOURCE, US_TRIALS
+from .records import MAX_CARD_NAME, encode_metadata, index_terms, record_data
+from .sources import ADAPTER_COUNTRIES
+
+CURRENT_VERSION = 5
 
 
 def create_tables(db, schema):
@@ -129,10 +136,33 @@ def restore_trial_conditions(db, run_id, seq, body):
             }
             for name in conditions
             if isinstance(name, str)
-            and len(name) <= 240
+            and len(name) <= MAX_CARD_NAME
             and any(c.isalnum() for c in name)
         ]
         link_version(db, version, {"entities": entities})
+
+
+def migrate_source_aliases(db):
+    """Перестроить связи и FTS из явных сущностей опубликованных версий."""
+    sql = """SELECT v.id,v.country,v.kind,v.metadata,EXISTS (
+        SELECT 1 FROM observations o JOIN runs r ON r.id=o.run_id
+        WHERE o.version_id=v.id AND r.adapter NOT IN (
+            SELECT value FROM json_each(?))
+        ) AS manual
+        FROM versions v WHERE json_type(v.metadata,'$.entities')='array'
+        ORDER BY v.id"""
+    args = (json.dumps(list(ADAPTER_COUNTRIES)),)
+    remove_unverified_aliases(db, db.execute(sql, args))
+    for row in db.execute(sql, args):
+        version_id = row["id"]
+        data = json.loads(row["metadata"])
+        db.execute("DELETE FROM event_cards WHERE version_id=?", (version_id,))
+        link_version(db, version_id, data, accept_aliases=bool(row["manual"]))
+        db.execute("DELETE FROM terms WHERE rowid=?", (version_id,))
+        db.execute(
+            "INSERT INTO terms(rowid,text) VALUES(?,?)",
+            (version_id, index_terms(data, row["country"], row["kind"])),
+        )
 
 
 def prepare_schema(db, schema):
@@ -145,9 +175,9 @@ def prepare_schema(db, schema):
         with db:
             db.execute("BEGIN IMMEDIATE")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version > 4:
+            if version > CURRENT_VERSION:
                 raise ValueError("База создана более новой версией приложения")
-            if version == 4:
+            if version == CURRENT_VERSION:
                 return
             legacy = db.execute(
                 "SELECT 1 FROM sqlite_master "
@@ -155,7 +185,7 @@ def prepare_schema(db, schema):
             ).fetchone()
             if legacy:
                 migrate_archive(db, schema)
-            elif version < 2:
+            else:
                 create_tables(db, schema)
             if version < 3:
                 create_tables(db, IDENTITY_SCHEMA)
@@ -173,7 +203,9 @@ def prepare_schema(db, schema):
                 db.execute("DROP TABLE blobs")
             create_tables(db, EVENT_SCHEMA)
             for row in db.execute(
-                "SELECT id,country,kind,metadata FROM versions"
+                """SELECT id,country,kind,metadata FROM versions
+                   WHERE ? < 4 OR source=?""",
+                (version, CRL_SOURCE),
             ):
                 index_event(
                     db,
@@ -182,10 +214,11 @@ def prepare_schema(db, schema):
                     row["kind"],
                     json.loads(row["metadata"]),
                 )
+            migrate_source_aliases(db)
 
             if db.execute("PRAGMA foreign_key_check").fetchone():
                 raise ValueError("Нарушены связи при обновлении базы")
-            db.execute("PRAGMA user_version=4")
+            db.execute(f"PRAGMA user_version={CURRENT_VERSION}")
     finally:
         db.execute("PRAGMA foreign_keys=ON")
     if legacy:
