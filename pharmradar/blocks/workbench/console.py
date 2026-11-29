@@ -63,8 +63,9 @@ def search_text(result):
         lines.append(f"  {identifier} · {item['links'][0]['url']}")
         if len(item.get("confirmations", [])) > 1:
             for proof in item["confirmations"]:
+                place = COUNTRIES.get(proof.get("country"))
+                source = " · ".join(filter(None, (proof["source"], place)))
                 lines.append(
-                    f"  {proof['source']} · {proof['key']} · "
-                    f"{proof['links'][0]['url']}"
+                    f"  {source} · {proof['key']} · {proof['links'][0]['url']}"
                 )
     return "\n".join(lines)
