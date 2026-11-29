@@ -17,13 +17,8 @@ const pageSize = 50;
 let offset = 0;
 let request;
 let selectedCard;
-let emptyFilters;
-
-function clearExpansion() {
-  emptyFilters = null;
-  $("expand-query").hidden = true;
-  $("query-aliases").replaceChildren();
-}
+let aliasLookup;
+let searchTimer;
 
 function normalize(text) {
   return text.normalize("NFKC").toLocaleLowerCase("ru").replaceAll("ё","е")
@@ -203,8 +198,51 @@ function eventDetails(r) {
   return {detail, loadDetails};
 }
 
+function showAliasStatus(text) {
+  const status = $("query-aliases");
+  status.textContent = text;
+  status.hidden = !text;
+}
+
+function aliasesFor(value) {
+  if (aliasLookup?.query === value) return aliasLookup;
+  aliasLookup = null;
+  if (!/\p{L}/u.test(value)) return null;
+  const lookup = {query:value, result:null};
+  lookup.pending = fetch("/api/search/aliases", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({q:value})
+  }).then(async response => {
+    const data = await response.json();
+    if (!response.ok || !Array.isArray(data.aliases)) {
+      throw Error(data.error || "Не удалось получить варианты названия");
+    }
+    return data;
+  }).catch(error => ({aliases:[], error:error.message}))
+    .then(result => {lookup.result = result;});
+  aliasLookup = lookup;
+  return lookup;
+}
+
+async function fetchMatches(params, signal) {
+  const response = await fetch("/api/search?"+params,{signal,cache:"no-store"});
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error || "Ошибка локальной базы");
+  return data;
+}
+
+function showMatches(data, start, replaceRows = true) {
+  if (replaceRows) {
+    $("list").querySelectorAll("details").forEach(card => card.remove());
+    $("list").append(...data.items.map(cardFor));
+  }
+  const count = data.items.length;
+  markResults(count,data.total,count ? (start+1)+"–"+(start+count)+" из "+data.total : "Найдено 0");
+}
+
 async function applySearch(start=0) {
-  clearExpansion();
+  clearTimeout(searchTimer);
+  showAliasStatus("");
   offset = start;
   $("search-error").hidden = true;
   // Изменение даже ошибочного периода отменяет выдачу прежнего запроса.
@@ -263,30 +301,36 @@ async function applySearch(start=0) {
   const params = new URLSearchParams({q:query.value,country:countries[country.value] || "",kind:kind.value,
     ...bounds,limit:String(pageSize),offset:String(offset)});
   if (selectedCard) params.set("card",selectedCard.id);
+  const lookup = aliasesFor(query.value.trim());
   $("status").textContent = "Поиск в локальной базе…";
   try {
-    const response = await fetch("/api/search?"+params,{signal:controller.signal,cache:"no-store"});
-    const data = await response.json();
-    if (!response.ok) throw Error(data.error || "Ошибка локальной базы");
-    if (controller !== request) return;
-    $("list").querySelectorAll("details").forEach(card => card.remove());
-    $("list").append(...data.items.map(cardFor));
-    const count = data.items.length;
-    if (data.total === 0 && params.get("q") === query.value &&
-        query.value.length <= 240 && /\p{L}/u.test(query.value)) {
-      emptyFilters = Object.fromEntries(params);
-      delete emptyFilters.limit;
-      delete emptyFilters.offset;
-      if (selectedCard) emptyFilters.card = selectedCard.id;
-      $("expand-query").hidden = false;
-      $("expand-query").disabled = false;
+    let data;
+    if (lookup && !lookup.result) {
+      showAliasStatus("Подбираем алиасы через Qwen…");
+      data = await fetchMatches(params, controller.signal);
+      if (controller !== request) return;
+      showMatches(data, start);
+      $("pager").hidden = true;
+      await lookup.pending;
+      if (controller !== request) return;
     }
-    markResults(count,data.total,count ? (offset+1)+"–"+(offset+count)+" из "+data.total : "Найдено 0");
+    const displayed = data;
+    const {aliases = [], queried, error} = lookup?.result || {};
+    if (!data || aliases.length) {
+      for (const name of aliases) params.append("alias", name);
+      data = await fetchMatches(params, controller.signal);
+    }
+    if (controller !== request) return;
+    showMatches(data, start, data !== displayed);
+    showAliasStatus(error ? "Поиск по локальным названиям. "+error :
+      aliases.length ? "Алиасы Qwen · "+aliases.join(", ") :
+      queried ? "Qwen · 0 дополнительных алиасов" : "");
   } catch (error) {
     if (controller !== request || error.name === "AbortError") return;
     for (const id of ["list","empty","pager"]) $(id).hidden = true;
     $("clear").hidden = false;
     $("status").textContent = "";
+    showAliasStatus("");
     $("search-error").textContent = "Поиск не выполнен. "+error.message;
     $("search-error").hidden = false;
   }
@@ -360,37 +404,22 @@ $("import-index").addEventListener("change", async event => {
   }
 });
 
-$("expand-query").addEventListener("click", async () => {
-  const filters = emptyFilters;
-  if (!filters || filters.q !== query.value) return;
-  const output = $("query-aliases");
-  $("expand-query").disabled = true;
-  output.textContent = "Проверяем синонимы в выбранном периоде…";
-  try {
-    const response = await fetch("/api/search/aliases", {
-      method: "POST", headers: {"Content-Type":"application/json"},
-      body: JSON.stringify(filters)
-    });
-    const result = await response.json();
-    if (filters !== emptyFilters) return;
-    if (!response.ok) throw Error(result.error);
-    output.textContent = result.matches.length ? "" : "По предложенным названиям событий тоже нет.";
-    for (const match of result.matches) {
-      const button = el("button", match.query + " · " + match.total, "outline");
-      button.type = "button";
-      button.addEventListener("click", () => {query.value = match.query; applySearch();});
-      output.append(button);
-    }
-  } catch (error) {
-    if (filters === emptyFilters) {
-      output.textContent = error.message;
-      $("expand-query").disabled = false;
-    }
-  }
+form.addEventListener("submit", event => {
+  event.preventDefault();
+  if (selectedCard?.kind !== "disease") selectedCard = null;
+  if (aliasLookup?.result?.error) aliasLookup = null;
+  applySearch();
 });
-
-form.addEventListener("submit", e => {e.preventDefault(); if (selectedCard?.kind !== "disease") selectedCard = null; applySearch();});
-query.addEventListener("input", () => {clearExpansion(); if (selectedCard?.kind !== "disease") selectedCard = null; if (!query.value) applySearch();});
+query.addEventListener("input", event => {
+  clearTimeout(searchTimer);
+  if (request) request.abort();
+  request = null;
+  if (aliasLookup?.query !== query.value.trim()) aliasLookup = null;
+  showAliasStatus("");
+  if (selectedCard?.kind !== "disease") selectedCard = null;
+  if (!query.value) applySearch();
+  else if (local && !event.isComposing) searchTimer = setTimeout(applySearch, 450);
+});
 for (const field of [country,kind]) field.addEventListener("change", () => applySearch());
 $("load-period").addEventListener("click", async () => {
   const bounds = dateRange(sinceInput.value, throughInput.value);

@@ -3,6 +3,7 @@
 import json
 import re
 
+from pharmradar.blocks.identity.aliases import MAX_ALIAS_LENGTH, MAX_ALIASES
 from pharmradar.blocks.identity.cards import cards_by_event
 from pharmradar.blocks.identity.spellings import query_equivalents, spellings
 
@@ -13,6 +14,27 @@ DATE_TOKEN = re.compile(
     r"(?<!\w)(\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}[./]\d{4})(?!\w)"
 )
 WORD = re.compile(r"[^\W_]+")
+NCT = re.compile(r"NCT[0-9]{8}", re.I)
+
+
+def _text_matches(query, aliases):
+    """Подготовить FTS и точные имена для одного объединённого поиска."""
+    patterns, names = [], []
+    for candidate in (query, *aliases):
+        tokens = WORD.findall(normalize(candidate))
+        if not tokens:
+            continue
+        equivalents = query_equivalents(candidate)
+        if not equivalents and len(tokens) == 1:
+            equivalents = query_equivalents(tokens[0])
+        names.extend(normalize(value) for value in spellings(candidate))
+        names.extend(equivalents)
+        for terms in (tokens, *(WORD.findall(name) for name in equivalents)):
+            patterns.append(" AND ".join(f'"{word}"*' for word in terms))
+    # Слова внутри каждого варианта обязательны. Выдача объединяет
+    # варианты, а фильтры страны, периода и карточки применяются ко всем.
+    fts = " OR ".join(f"({value})" for value in dict.fromkeys(patterns))
+    return fts, list(dict.fromkeys(names))
 
 
 def coverage(db):
@@ -58,6 +80,7 @@ def search(
     limit=50,
     offset=0,
     card=None,
+    aliases=(),
 ):
     """Найти текущие версии и вернуть страницу вместе с первоисточниками.
 
@@ -72,6 +95,15 @@ def search(
         raise ValueError(
             "Некорректный размер страницы, смещение или длина запроса"
         )
+    if (
+        not isinstance(aliases, (tuple, list))
+        or len(aliases) > MAX_ALIASES
+        or any(
+            not isinstance(name, str) or len(name) > MAX_ALIAS_LENGTH
+            for name in aliases
+        )
+    ):
+        raise ValueError("Некорректные варианты поискового запроса")
     # through включает конечный день. Старые клиенты используют until
     # как исключительную границу, включая смежные окна без пересечения.
     if through and until:
@@ -126,26 +158,12 @@ def search(
     if q.casefold() in KINDS:
         clauses.append("v.kind=?")
         args.append(q.casefold())
-    elif re.fullmatch(r"NCT\d{8}", q, re.I):
+    elif NCT.fullmatch(q):
         clauses.append("v.study_id=?")
         args.append(q.upper())
     elif q:
-        tokens = WORD.findall(normalize(q))
-        if tokens:
-            fts = " AND ".join(f'"{word}"*' for word in tokens)
-            equivalents = query_equivalents(q)
-            if not equivalents and len(tokens) == 1:
-                equivalents = query_equivalents(tokens[0])
-            # Каждый вариант ищется целиком, а фильтры дат и страны
-            # применяются ко всему объединённому списку совпадений.
-            if equivalents:
-                patterns = [
-                    "("
-                    + " AND ".join(f'"{w}"*' for w in WORD.findall(n))
-                    + ")"
-                    for n in equivalents
-                ]
-                fts = " OR ".join(dict.fromkeys([fts, *patterns]))
+        fts, names = _text_matches(q, aliases)
+        if fts:
             match = "v.id IN (SELECT rowid FROM terms WHERE terms MATCH ?)"
             args.append(fts)
             if has_cards:
@@ -158,8 +176,6 @@ def search(
                     JOIN event_cards c ON c.card_id=n.card_id
                     WHERE n.kind IN ('drug','disease') AND n.normalized IN
                     (SELECT value FROM json_each(?)))"""
-                names = [normalize(n) for n in spellings(q)]
-                names.extend(equivalents)
                 args.append(json.dumps(names))
             clauses.append(match)
         else:
@@ -354,35 +370,17 @@ def observation_count(db, run_id):
     return row[0]
 
 
-def missing_query_aliases(db, params, suggest):
-    """Расширить один пустой поиск и проверить варианты с теми же фильтрами."""
-    if not isinstance(params, dict) or params.keys() - {
-        "q",
-        "country",
-        "kind",
-        "since",
-        "through",
-        "card",
-    }:
-        raise ValueError("Некорректные фильтры поиска")
-    q = params.get("q")
-    if not isinstance(q, str) or len(q) > 240:
-        raise ValueError("Укажите название длиной до 240 символов")
-    subject = DATE_TOKEN.sub(" ", q).strip()
-    if not any(c.isalpha() for c in subject):
-        raise ValueError("Введите название для поиска алиасов")
-    if search(db, **params, limit=1)["total"]:
-        return []
-    # Модель получает только введённое название. Даты, страна и карточка
-    # остаются локальными фильтрами при проверке каждого кандидата.
-    aliases = suggest(
-        {"kind": "поисковое название", "name": subject, "aliases": []}
-    )
-    dates = [m[0] for m in DATE_TOKEN.finditer(q)]
-    matches = []
-    for alias in aliases:
-        variant = " ".join([alias, *dates])
-        total = search(db, **{**params, "q": variant}, limit=1)["total"]
-        if total:
-            matches.append({"query": variant, "total": total})
-    return matches
+def alias_query_subject(query):
+    """Выделить название для Qwen, оставив даты и точный NCT локально."""
+    if not isinstance(query, str) or len(query) > 500:
+        raise ValueError("Укажите название длиной до 500 символов")
+    for match in DATE_TOKEN.finditer(query):
+        day(match[0])
+    subject = " ".join(DATE_TOKEN.sub(" ", query).split())
+    if (
+        subject.casefold() in KINDS
+        or NCT.fullmatch(subject)
+        or not any(c.isalpha() for c in subject)
+    ):
+        return ""
+    return subject

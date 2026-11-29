@@ -19,8 +19,9 @@ from pharmradar.blocks.identity.cards import (
     get_card,
     list_cards,
 )
-from pharmradar.blocks.monitoring.catalog import missing_query_aliases, search
+from pharmradar.blocks.monitoring.catalog import search
 from pharmradar.blocks.monitoring.repository import import_bundle, initialize
+from pharmradar.blocks.workbench.web import Handler
 from pharmradar.database import connect
 
 
@@ -175,33 +176,62 @@ class CardsTests(unittest.TestCase):
                 card_suggestions(disease, "qwen")
                 model.assert_called_once_with(disease)
 
-    def test_empty_search_keeps_filters_and_checks_before_model(self):
+    def test_search_uses_all_model_aliases_with_existing_hits(self):
         with closing(connect(self.path)) as db:
-            self.load_trial(db)
-            model = Mock(return_value=["Darolutamide", "unknown"])
-            self.assertEqual(
-                missing_query_aliases(db, {"q": "Darolutamide"}, model), []
+            names = ["Test syndrome", "First alternate", "Second alternate"]
+            for index, name in enumerate(names):
+                self.load_trial(db, nct=f"NCT0473620{index}", disease=name)
+            self.load_trial(
+                db,
+                nct="NCT04736203",
+                disease=names[-1],
+                published="2025-06-04",
             )
-            with self.assertRaises(ValueError):
-                missing_query_aliases(db, {"q": "03/06/2025"}, model)
+            query = "Test syndrome 03/06/2025"
+            self.assertEqual(search(db, q=query)["total"], 1)
+
+            params = {"q": query, "country": "US", "aliases": names}
+            result = search(db, **params, limit=2)
+            self.assertEqual(result["total"], 3)
+            last = search(db, **params, limit=2, offset=2)["items"]
+            self.assertEqual(
+                {row["study_id"] for row in [*result["items"], *last]},
+                {"NCT04736200", "NCT04736201", "NCT04736202"},
+            )
+            self.assertEqual(
+                search(db, **{**params, "country": "RU"})["total"], 0
+            )
+            card = list_cards(db, "disease", names[1])[0]
+            self.assertEqual(search(db, **params, card=card["id"])["total"], 1)
+            self.assertEqual(card["aliases"], [])
+
+    def test_alias_request_only_sends_name_and_reports_provider_failure(self):
+        handler = object.__new__(Handler)
+        handler.json = Mock()
+        with patch(
+            "pharmradar.blocks.workbench.web.propose_aliases",
+            return_value=["Nubeqa", "Даролутамид"],
+        ) as model:
+            handler.search_aliases({"q": "NCT04736200 03/06/2025"})
+            handler.json.assert_called_with({"aliases": [], "queried": False})
+            handler.search_aliases({"q": "03/06/2025"})
             model.assert_not_called()
-            params = {"q": "Даролутамид 03/06/2025", "country": "US"}
-            self.assertEqual(
-                missing_query_aliases(db, params, model),
-                [{"query": "Darolutamide 03/06/2025", "total": 1}],
-            )
+            handler.search_aliases({"q": "Darolutamide 03/06/2025"})
             model.assert_called_once_with(
                 {
                     "kind": "поисковое название",
-                    "name": "Даролутамид",
+                    "name": "Darolutamide",
                     "aliases": [],
                 }
             )
-            self.assertEqual(
-                missing_query_aliases(db, dict(params, country="RU"), model),
-                [],
+            handler.json.assert_called_with(
+                {"aliases": ["Nubeqa", "Даролутамид"], "queried": True}
             )
-            self.assertEqual(list_cards(db, "drug")[0]["aliases"], [])
+            model.side_effect = ValueError("Groq сейчас недоступен")
+            handler.search_aliases({"q": "Darolutamide"})
+            handler.json.assert_called_with(
+                {"error": "Groq сейчас недоступен"}, 502
+            )
 
     def test_suggestions_need_confirmation_and_cannot_transfer_alias(self):
         def model(request, *, timeout):

@@ -20,8 +20,8 @@ from pharmradar.blocks.identity.cards import (
     list_cards,
 )
 from pharmradar.blocks.monitoring.catalog import (
+    alias_query_subject,
     coverage,
-    missing_query_aliases,
     report_locator,
     search,
 )
@@ -61,7 +61,7 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def do_POST(self):
-        """Запустить догрузку по явному запросу локального интерфейса."""
+        """Обработать действия локального интерфейса с записью или сетью."""
         operation = re.fullmatch(
             r"/api/cards/([0-9]{1,18})/(suggest|aliases)", self.path
         )
@@ -80,8 +80,8 @@ class Handler(BaseHTTPRequestHandler):
             and not operation
         ):
             return self.json({"error": "Команда не найдена"}, 404)
-        # Только наша страница может инициировать запись и внешние GET
-        # к реестрам. Обычный поиск и открытие ссылки остаются чтением.
+        # Только локальная страница может инициировать запись, сбор
+        # из реестров и обращения к модели.
         host = self.headers.get("Host", "")
         allowed = {
             f"{name}:{self.server.server_port}"
@@ -104,11 +104,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.import_metadata(body)
             params = json.loads(body)
             if self.path == "/api/search/aliases":
-                with closing(connect(self.server.db_path, reader=True)) as db:
-                    matches = missing_query_aliases(
-                        db, params, propose_aliases
-                    )
-                return self.json({"matches": matches})
+                return self.search_aliases(params)
             if summary:
                 if params != {}:
                     raise ValueError("Ожидается запрос по одному событию")
@@ -156,6 +152,21 @@ class Handler(BaseHTTPRequestHandler):
             self.json({"error": str(error)}, 400)
         except sqlite3.Error:
             self.json({"error": "Локальная база недоступна"}, 503)
+
+    def search_aliases(self, params):
+        """Получить варианты названия независимо от локальных совпадений."""
+        if not isinstance(params, dict) or params.keys() != {"q"}:
+            raise ValueError("Укажите название для поиска алиасов")
+        subject = alias_query_subject(params["q"])
+        if not subject:
+            return self.json({"aliases": [], "queried": False})
+        try:
+            aliases = propose_aliases(
+                {"kind": "поисковое название", "name": subject, "aliases": []}
+            )
+        except ValueError as error:
+            return self.json({"error": str(error)}, 502)
+        return self.json({"aliases": aliases, "queried": True})
 
     def update_card(self, params, operation):
         """Создать карточку, запросить варианты или сохранить выбранные."""
@@ -278,12 +289,9 @@ class Handler(BaseHTTPRequestHandler):
                         return self.json({"error": "Карточка не найдена"}, 404)
                     return self.json(result)
                 if path.path == "/api/search":
-                    params = {
-                        k: v[-1]
-                        for k, v in parse_qs(
-                            path.query, max_num_fields=12
-                        ).items()
-                    }
+                    values = parse_qs(path.query, max_num_fields=24)
+                    aliases = values.pop("alias", [])
+                    params = {k: v[-1] for k, v in values.items()}
                     if params.keys() - {
                         "q",
                         "country",
@@ -300,7 +308,7 @@ class Handler(BaseHTTPRequestHandler):
                     for key in ("limit", "offset", "card"):
                         if key in params:
                             params[key] = int(params[key])
-                    return self.json(search(db, **params))
+                    return self.json(search(db, **params, aliases=aliases))
                 if path.path == "/api/sources":
                     return self.json(source_overview(db))
                 if path.path == "/api/coverage":

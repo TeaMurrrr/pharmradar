@@ -95,6 +95,7 @@ details[open] .more { transform: rotate(180deg); }
 .dossier p { margin: .26rem 0 .85rem; max-width: 82ch; }
 .sources { column-gap: 1.25rem; }
 .list-foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin: .75rem .1rem; color: var(--muted); font-size: .875rem; }
+#query-aliases { margin: .65rem .1rem; color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
 .link-button { color: var(--blue); padding: 0; }
 #empty { text-align: center; padding: 2.4rem 1rem; border: 1px dashed #abc3d2; border-radius: .85rem; }
 #empty p, dialog p { margin: .5rem 0 1rem; color: var(--muted); }
