@@ -16,7 +16,7 @@ from .blocks.identity.cards import (
     get_card,
     list_cards,
 )
-from .blocks.monitoring.adapters import US_CRL, US_REGISTRATION, US_TRIALS
+from .blocks.monitoring.adapters import US_CRL, US_REGISTRATION
 from .blocks.monitoring.catalog import (
     compare,
     coverage,
@@ -27,9 +27,18 @@ from .blocks.monitoring.collection import sync
 from .blocks.monitoring.periods import exclusive_end
 from .blocks.monitoring.repository import import_bundle, initialize
 from .blocks.monitoring.russia import RU_REGISTRATION, RU_TRIALS
+from .blocks.monitoring.sources import CT_SOURCES
 from .blocks.workbench.console import coverage_text, search_text
 from .blocks.workbench.web import serve
 from .database import DEFAULT_DB, connect
+
+SYNC_SOURCES = {
+    **{code: item[-1] for code, item in CT_SOURCES.items()},
+    "fda": US_REGISTRATION,
+    "crl": US_CRL,
+    "rki": RU_TRIALS,
+    "grls": RU_REGISTRATION,
+}
 
 
 def _parse_args():
@@ -56,7 +65,7 @@ def _parse_args():
     )
     collect.add_argument(
         "--source",
-        choices=["ctgov", "fda", "crl", "rki", "grls", "all"],
+        choices=[*SYNC_SOURCES, "all"],
         default="all",
     )
     collect.add_argument(
@@ -162,18 +171,11 @@ def main():
                 until = args.until
                 if args.to:
                     until = exclusive_end(args.to)
-                sources = {
-                    "ctgov": US_TRIALS,
-                    "fda": US_REGISTRATION,
-                    "crl": US_CRL,
-                    "rki": RU_TRIALS,
-                    "grls": RU_REGISTRATION,
-                }
                 failed = False
                 for source in (
-                    sources.values()
+                    SYNC_SOURCES.values()
                     if args.source == "all"
-                    else [sources[args.source]]
+                    else [SYNC_SOURCES[args.source]]
                 ):
                     try:
                         rid = sync(

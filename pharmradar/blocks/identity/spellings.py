@@ -6,14 +6,44 @@ from pharmradar.blocks.monitoring.records import normalize
 
 DASHES = str.maketrans({c: "-" for c in "‐‑‒–—−"})
 CODE = re.compile(r"([a-zа-яё]{1,12})[ -]?(\d{1,10})", re.I)
-QUERY_TRANSLATIONS = {"рак": "cancer", "cancer": "рак"}
+SEARCH_TERMS = (
+    ("disease", ("рак", "cancer")),
+    (
+        "disease",
+        (
+            "рак предстательной железы",
+            "рак простаты",
+            "рпж",
+            "prostate cancer",
+            "前立腺癌",
+            "前立腺がん",
+            "前列腺癌",
+        ),
+    ),
+    # Разработчик подтверждает три названия одной молекулы.
+    # https://www.arvinas.com/our-science/partnerships/
+    (
+        "drug",
+        (
+            "arv-766",
+            "arv766",
+            "arv 766",
+            "jsb462",
+            "jsb-462",
+            "jsb 462",
+            "luxdegalutamide",
+        ),
+    ),
+)
 
 
-def query_translation(term):
-    """Вернуть перевод общего поискового термина для обоих языков."""
-    # Общий термин расширяет поиск, а карточки диагнозов сохраняют
-    # собственные названия и проверенные алиасы.
-    return QUERY_TRANSLATIONS.get(term)
+def query_equivalents(query, *, kind=None):
+    """Расширить известный запрос, сохраняя исходные связи карточек."""
+    term = normalize(" ".join(query.split()).translate(DASHES))
+    for category, terms in SEARCH_TERMS:
+        if (kind is None or category == kind) and term in terms:
+            return terms
+    return ()
 
 
 def spellings(name):

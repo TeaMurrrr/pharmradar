@@ -1,18 +1,28 @@
 """Паспорта источников событий и способы пополнения локального индекса."""
 
-from .adapters import CRL_SOURCE, US_CRL, US_REGISTRATION, US_TRIALS
+from .adapters import (
+    CN_CT_TRIALS,
+    CRL_SOURCE,
+    CT_SOURCE,
+    JP_CT_TRIALS,
+    RU_CT_TRIALS,
+    US_CRL,
+    US_REGISTRATION,
+    US_TRIALS,
+)
 from .russia import GRLS, GRLS_URL, RKI, RKI_URL, RU_REGISTRATION, RU_TRIALS
 
+CT_URL = "https://clinicaltrials.gov/data-api/api"
+CT_SOURCES = {
+    "ctgov": ("US", "trial", CT_SOURCE, CT_URL, US_TRIALS),
+    "ctgov-ru": ("RU", "trial", CT_SOURCE, CT_URL, RU_CT_TRIALS),
+    "ctgov-jp": ("JP", "trial", CT_SOURCE, CT_URL, JP_CT_TRIALS),
+    "ctgov-cn": ("CN", "trial", CT_SOURCE, CT_URL, CN_CT_TRIALS),
+}
 SOURCES = {
     "rki": ("RU", "trial", RKI, RKI_URL, RU_TRIALS),
     "grls": ("RU", "registration", GRLS, GRLS_URL, RU_REGISTRATION),
-    "ctgov": (
-        "US",
-        "trial",
-        "ClinicalTrials.gov",
-        "https://clinicaltrials.gov/data-api/api",
-        US_TRIALS,
-    ),
+    **CT_SOURCES,
     "drugsfda": (
         "US",
         "registration",
@@ -99,7 +109,7 @@ def source_overview(db):
                 kind=kind,
                 name=name,
                 url=url,
-                mode=("registry" if country == "RU" else "api")
+                mode=("registry" if code in ("rki", "grls") else "api")
                 if adapter
                 else "import",
                 latest=dict(latest) if latest else None,

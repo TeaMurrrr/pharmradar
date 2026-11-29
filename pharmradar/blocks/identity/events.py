@@ -3,7 +3,11 @@
 import json
 import re
 
-from pharmradar.blocks.monitoring.adapters import CRL_SOURCE, crl_event_key
+from pharmradar.blocks.monitoring.adapters import (
+    CRL_SOURCE,
+    CT_SOURCE,
+    crl_event_key,
+)
 from pharmradar.blocks.monitoring.russia import GRLS, GUID, RKI
 
 SCHEMA = """
@@ -46,14 +50,13 @@ def event_identity(country, kind, data):
     ):
         source = RKI
     elif (
-        country == "US"
-        and kind == "trial"
+        kind == "trial"
         and data["type_label"].startswith("КИ · ")
         and re.fullmatch(r"NCT[0-9]{8}", data["study_id"] or "")
         and key == f"{data['study_id']}/{data['published']}"
         and data["published"]
     ):
-        source = "ClinicalTrials.gov"
+        source = CT_SOURCE
     elif country == "US" and kind == "registration":
         if source == CRL_SOURCE:
             key = crl_event_key(data)
@@ -70,6 +73,13 @@ def event_identity(country, kind, data):
             and any(link["url"] == FDA_NOTICE for link in data["links"])
         ):
             source, key = "Drugs@FDA", "NDA212099/SUPPL/8/2025-06-03"
+    if (
+        kind == "trial"
+        and source == CT_SOURCE
+        and re.fullmatch(r"NCT[0-9]{8}/\d{4}-\d{2}-\d{2}", key)
+    ):
+        # Центр в каждой стране подтверждает один и тот же выпуск протокола.
+        country = None
     return json.dumps([country, kind, source, key], ensure_ascii=False)
 
 

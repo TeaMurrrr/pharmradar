@@ -3,19 +3,30 @@
 import json
 import re
 from datetime import datetime, timedelta
+from functools import partial
 from urllib.parse import quote, urlencode
 
 from . import russia
 from .records import day
 
 US_TRIALS = "ctgov-v2.1"
+RU_CT_TRIALS = "ctgov-ru-v1"
+JP_CT_TRIALS = "ctgov-jp-v1"
+CN_CT_TRIALS = "ctgov-cn-v1"
+CT_SOURCE = "ClinicalTrials.gov"
+CT_TRIAL_COUNTRIES = {
+    US_TRIALS: "United States",
+    RU_CT_TRIALS: "Russia",
+    JP_CT_TRIALS: "Japan",
+    CN_CT_TRIALS: "China",
+}
 US_REGISTRATION = "drugsfda-v1"
 US_CRL = "openfda-crl-v1"
 CRL_SOURCE = "FDA Complete Response Letters"
 CRL_FILENAME = re.compile(r"[A-Za-z0-9_,. -]+\.pdf", re.IGNORECASE)
 CRL_API = "https://api.fda.gov/transparency/crl.json"
 ADAPTERS = {
-    US_TRIALS: "trial",
+    **dict.fromkeys(CT_TRIAL_COUNTRIES, "trial"),
     US_REGISTRATION: "registration",
     US_CRL: "registration",
     russia.RU_TRIALS: "trial",
@@ -40,7 +51,8 @@ def request_url(adapter, start, until, cursor, *, trial_size=TRIAL_PAGE_SIZE):
             raise ValueError("Неверный адрес архива ГРЛС")
         return russia.BASE + cursor
     end = (day(until) - timedelta(days=1)).isoformat()
-    if adapter == US_TRIALS:
+    if adapter in CT_TRIAL_COUNTRIES:
+        country = CT_TRIAL_COUNTRIES[adapter]
         fields = (
             "NCTId,LastUpdatePostDate,Phase,"
             "Condition,InterventionType,InterventionName,"
@@ -49,7 +61,7 @@ def request_url(adapter, start, until, cursor, *, trial_size=TRIAL_PAGE_SIZE):
         params = {
             "filter.advanced": (
                 f"AREA[LastUpdatePostDate]RANGE[{start}, {end}] AND "
-                'AREA[LocationCountry]"United States"'
+                f'AREA[LocationCountry]"{country}"'
             ),
             "pageSize": trial_size,
             "format": "json",
@@ -87,8 +99,8 @@ def request_url(adapter, start, until, cursor, *, trial_size=TRIAL_PAGE_SIZE):
     return "https://api.fda.gov/drug/drugsfda.json?" + urlencode(params)
 
 
-def trial_records(page, start, until):
-    """Отобрать ранние лекарственные протоколы с центром в США.
+def trial_records(page, start, until, *, country="United States"):
+    """Отобрать ранние лекарственные протоколы с центром в нужной стране.
 
     Страна относится к месту проведения. Источник различает публикации
     версий одного протокола по дате последнего обновления.
@@ -99,7 +111,7 @@ def trial_records(page, start, until):
         locations = protocol.get("contactsLocationsModule", {}).get(
             "locations", []
         )
-        if not any(loc.get("country") == "United States" for loc in locations):
+        if not any(loc.get("country") == country for loc in locations):
             continue
         phases = protocol.get("designModule", {}).get("phases", [])
         # Совмещённая фаза проходит по любому раннему компоненту.
@@ -130,7 +142,7 @@ def trial_records(page, start, until):
         phase = "/".join(phases) if phases else "не указана"
         yield dict(
             key=f"{nct}/{posted}",
-            source="ClinicalTrials.gov",
+            source=CT_SOURCE,
             molecule=" / ".join(names),
             study_id=nct,
             published=posted,
@@ -251,7 +263,7 @@ def decode_page(adapter, body, status, cursor):
     obj = json.loads(body)
     if not isinstance(obj, dict):
         raise ValueError("Источник вернул JSON неизвестного формата")
-    if adapter == US_TRIALS:
+    if adapter in CT_TRIAL_COUNTRIES:
         if not isinstance(obj.get("studies"), list):
             raise ValueError("В ответе ClinicalTrials.gov нет списка studies")
         return obj, obj.get("nextPageToken")
@@ -321,7 +333,10 @@ def crl_event_key(record):
 
 
 PARSERS = {
-    US_TRIALS: trial_records,
+    **{
+        adapter: partial(trial_records, country=country)
+        for adapter, country in CT_TRIAL_COUNTRIES.items()
+    },
     US_REGISTRATION: fda_records,
     US_CRL: crl_records,
     russia.RU_TRIALS: russia.rki_records,

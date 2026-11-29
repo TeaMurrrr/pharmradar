@@ -84,7 +84,8 @@ function cardFor(r) {
   const dateCell = el("span","","date-cell");
   dateCell.append(stamp);
   if (!r.published && r.event_date) dateCell.append(el("small","дата события"));
-  row.append(name,el("span",r.type_label,trial ? "tag trial" : "tag"),el("span",labels[r.country],"country"),dateCell,icon("chevron","icon more"));
+  const places = (r.countries || [r.country]).map(code => labels[code]).join(", ");
+  row.append(name,el("span",r.type_label,trial ? "tag trial" : "tag"),el("span",places,"country"),dateCell,icon("chevron","icon more"));
   let expanded;
   card.append(row);
   card.addEventListener("toggle", () => {
@@ -114,7 +115,7 @@ function eventDetails(r) {
         loaded = false;
         loadDetails();
       });
-      detail.append(el("p",[proof.source, proof.key, "срез " + proof.run, proof.scope,
+      detail.append(el("p",[proof.source, labels[proof.country], proof.key, "срез " + proof.run, proof.scope,
         proof.published && "публикация " + displayDay(proof.published),
         proof.event_date && "событие " + displayDay(proof.event_date)].filter(Boolean).join(" · ")), select);
     }
@@ -221,8 +222,7 @@ async function applySearch(start=0) {
     $("status").textContent = "";
     return;
   }
-  $("load-period").hidden = !(local && bounds.since && bounds.through &&
-    (!country.value || ["US","RU"].includes(countries[country.value])));
+  $("load-period").hidden = !(local && bounds.since && bounds.through);
   if (!local) {
     // В автономном выпуске применяем те же точные даты и обе включительные
     // границы, что и в SQLite. Числа даты не участвуют в поиске слов.
@@ -405,10 +405,11 @@ $("load-period").addEventListener("click", async () => {
     });
     const data = await response.json();
     if (!response.ok) throw Error(data.error || "Ошибка загрузки");
-    const message = data.runs.length ? "Новых срезов: " + data.runs.length + "." : "Новых срезов нет.";
+    const message = data.runs.length ? "Новых срезов: " + data.runs.length +
+      (Number.isInteger(data.records) ? ", записей в них: " + data.records : "") + "." : "Новых срезов нет.";
     status.textContent = caption + " · " + (data.errors.length
-      ? message + " " + data.errors.map(e => e.source + " — " + e.error).join(" · ")
-      : data.runs.length ? message : "Период уже проверен. Данные взяты из базы.");
+      ? message + " " + data.errors.map(e => [e.source, e.scope && displayScope(e.scope), e.error].filter(Boolean).join(" — ")).join(" · ")
+      : data.runs.length ? message : "Подключённые источники уже проверены за этот период. Данные взяты из базы.");
     await applySearch();
   } catch (error) {
     status.textContent = caption + " · " + error.message;

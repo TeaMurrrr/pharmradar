@@ -11,10 +11,10 @@ from pharmradar.blocks.monitoring import russia
 from pharmradar.blocks.monitoring.adapters import (
     CRL_API,
     CRL_FILENAME,
+    CT_TRIAL_COUNTRIES,
     FDA_PAGE_SIZE,
     US_CRL,
     US_REGISTRATION,
-    US_TRIALS,
     crl_applications,
     crl_event_key,
 )
@@ -216,7 +216,7 @@ def load_report(record, download=fetch):
         origin, sections, links = rki_report(record, download)
     elif adapter == russia.RU_REGISTRATION:
         origin, sections, links = grls_report(record, download)
-    elif adapter == US_TRIALS:
+    elif adapter in CT_TRIAL_COUNTRIES:
         origin, sections, links = trial_report(record, download)
     elif adapter == US_REGISTRATION:
         origin, sections, links = fda_report(record, download)

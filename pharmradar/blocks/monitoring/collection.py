@@ -11,10 +11,10 @@ from urllib.request import Request, urlopen
 from . import russia
 from .adapters import (
     ADAPTERS,
+    CT_TRIAL_COUNTRIES,
     PARSERS,
     TRIAL_PAGE_SIZE,
     US_CRL,
-    US_TRIALS,
     decode_page,
     request_url,
 )
@@ -113,7 +113,7 @@ def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
     parse = PARSERS[adapter]
     try:
         trial_size = TRIAL_PAGE_SIZE
-        if adapter == US_TRIALS and seq and cursor is not None:
+        if adapter in CT_TRIAL_COUNTRIES and seq and cursor is not None:
             # pageToken действителен для параметров исходной страницы.
             # Продолжаем старые срезы с прежним размером страницы.
             previous = db.execute(
@@ -180,10 +180,10 @@ def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
                 observe(db, run, entry["seq"], json.loads(entry["metadata"]))
             db.execute("DELETE FROM staged WHERE run_id=?", (rid,))
             note = (
-                "Обновления протоколов с центром в США, "
+                "Обновления протоколов с центром в выбранной стране, "
                 "лекарственными/биологическими вмешательствами "
                 "и ранней, неуказанной или неприменимой фазой."
-                if adapter == US_TRIALS
+                if adapter in CT_TRIAL_COUNTRIES
                 else "Действия в Drugs@FDA по дате статуса заявки. "
                 "Purple Book отдельно."
             )

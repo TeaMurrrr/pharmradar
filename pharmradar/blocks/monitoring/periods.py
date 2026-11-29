@@ -4,8 +4,9 @@ from datetime import date, timedelta
 from http.client import HTTPException
 
 from .adapters import ADAPTERS
+from .catalog import observation_count
 from .collection import sync
-from .records import day
+from .records import COUNTRIES, day
 from .sources import ADAPTER_COUNTRIES
 
 
@@ -61,14 +62,18 @@ def load_period(db, first, last, kind="", *, country="", collector=sync):
     if kind and kind not in ADAPTERS.values():
         raise ValueError("Неизвестный тип события")
 
-    if country and country not in ADAPTER_COUNTRIES.values():
-        raise ValueError("Для страны нет автоматической догрузки")
+    if country and country not in COUNTRIES:
+        raise ValueError("Неизвестная страна")
+    adapters = [
+        adapter
+        for adapter, stream_kind in ADAPTERS.items()
+        if (not country or ADAPTER_COUNTRIES[adapter] == country)
+        and (not kind or kind == stream_kind)
+    ]
+    if not adapters:
+        raise ValueError("Для выбранной страны и типа доступен импорт")
     loaded, errors = [], []
-    for adapter, stream_kind in ADAPTERS.items():
-        if country and ADAPTER_COUNTRIES[adapter] != country:
-            continue
-        if kind and kind != stream_kind:
-            continue
+    for adapter in adapters:
         # Закрываем курсор SELECT до начала сетевых запросов и записи.
         windows = list(missing_windows(db, adapter, start, until))
         for left, right in windows:
@@ -82,6 +87,16 @@ def load_period(db, first, last, kind="", *, country="", collector=sync):
                 KeyError,
                 TypeError,
             ) as error:
-                errors.append({"source": adapter, "error": str(error)})
+                errors.append(
+                    {
+                        "source": adapter,
+                        "scope": f"{left}/{right}",
+                        "error": str(error),
+                    }
+                )
                 break
-    return {"runs": loaded, "errors": errors}
+    return {
+        "runs": loaded,
+        "records": sum(observation_count(db, rid) for rid in loaded),
+        "errors": errors,
+    }

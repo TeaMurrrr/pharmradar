@@ -10,7 +10,7 @@ from pharmradar.blocks.monitoring.records import (
 )
 from pharmradar.database import DEMO_INDEX
 
-from .spellings import query_translation, spellings
+from .spellings import query_equivalents, spellings
 
 KINDS = ("drug", "disease")
 SCHEMA = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
@@ -67,12 +67,13 @@ def list_cards(db, kind, query="", *, limit=50, offset=0):
     if len(query) > 240:
         raise ValueError("Запрос слишком длинный")
     term = normalize(" ".join(query.split()))
-    translation = query_translation(term) if kind == "disease" else None
     rows = db.execute(
         """SELECT n.card_id FROM card_names n
            WHERE n.kind=? AND n.preferred=1 AND EXISTS (
                SELECT 1 FROM card_names a WHERE a.card_id=n.card_id
-               AND (instr(a.normalized,?)>0 OR instr(a.normalized,?)>0
+               AND (instr(a.normalized,?)>0 OR EXISTS (
+                    SELECT 1 FROM json_each(?) e
+                    WHERE instr(a.normalized,e.value)>0)
                     OR a.normalized IN
                     (SELECT value FROM json_each(?)))
            )
@@ -80,7 +81,7 @@ def list_cards(db, kind, query="", *, limit=50, offset=0):
         (
             kind,
             term,
-            translation,
+            json.dumps(query_equivalents(query, kind=kind)),
             json.dumps([normalize(n) for n in spellings(query)]),
             limit,
             offset,

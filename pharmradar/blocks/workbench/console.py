@@ -51,9 +51,13 @@ def search_text(result):
     lines = [f"Показано {len(result['items'])} из {result['total']}"]
     for item in result["items"]:
         label = "публикация" if item["published"] else "событие"
+        places = ", ".join(
+            COUNTRIES[code]
+            for code in item.get("countries", [item["country"]])
+        )
         lines.append(
             f"{day_label(item['date'])} ({label}) · {item['molecule']}"
-            f" · {COUNTRIES[item['country']]} · {item['type_label']}"
+            f" · {places} · {item['type_label']}"
         )
         identifier = item["study_id"] or item["key"]
         lines.append(f"  {identifier} · {item['links'][0]['url']}")

@@ -4,7 +4,7 @@ import json
 import re
 
 from pharmradar.blocks.identity.cards import cards_by_event
-from pharmradar.blocks.identity.spellings import query_translation, spellings
+from pharmradar.blocks.identity.spellings import query_equivalents, spellings
 
 from .records import COUNTRIES, KINDS, day, normalize
 from .russia import RU_REGISTRATION
@@ -12,6 +12,7 @@ from .russia import RU_REGISTRATION
 DATE_TOKEN = re.compile(
     r"(?<!\w)(\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}[./]\d{4})(?!\w)"
 )
+WORD = re.compile(r"[^\W_]+")
 
 
 def coverage(db):
@@ -129,16 +130,22 @@ def search(
         clauses.append("v.study_id=?")
         args.append(q.upper())
     elif q:
-        tokens = re.findall(r"[^\W_]+", normalize(q))
+        tokens = WORD.findall(normalize(q))
         if tokens:
             fts = " AND ".join(f'"{word}"*' for word in tokens)
-            translation = (
-                query_translation(tokens[0]) if len(tokens) == 1 else None
-            )
-            # Общий запрос должен находить события на обоих языках,
-            # в том числе если название хранится только в реестре.
-            if translation is not None:
-                fts += f' OR "{translation}"*'
+            equivalents = query_equivalents(q)
+            if not equivalents and len(tokens) == 1:
+                equivalents = query_equivalents(tokens[0])
+            # Каждый вариант ищется целиком, а фильтры дат и страны
+            # применяются ко всему объединённому списку совпадений.
+            if equivalents:
+                patterns = [
+                    "("
+                    + " AND ".join(f'"{w}"*' for w in WORD.findall(n))
+                    + ")"
+                    for n in equivalents
+                ]
+                fts = " OR ".join(dict.fromkeys([fts, *patterns]))
             match = "v.id IN (SELECT rowid FROM terms WHERE terms MATCH ?)"
             args.append(fts)
             if has_cards:
@@ -152,8 +159,7 @@ def search(
                     WHERE n.kind IN ('drug','disease') AND n.normalized IN
                     (SELECT value FROM json_each(?)))"""
                 names = [normalize(n) for n in spellings(q)]
-                if translation is not None:
-                    names.extend((tokens[0], translation))
+                names.extend(equivalents)
                 args.append(json.dumps(names))
             clauses.append(match)
         else:
@@ -231,6 +237,7 @@ def search(
                 for k in (
                     "id",
                     "source",
+                    "country",
                     "key",
                     "published",
                     "event_date",
@@ -258,6 +265,7 @@ def search(
                 representative,
                 links=list(links.values()),
                 cards=list(cards.values()),
+                countries=list(dict.fromkeys(m["country"] for m in members)),
                 confirmations=proofs,
             )
         )

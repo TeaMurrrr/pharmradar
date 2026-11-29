@@ -17,7 +17,7 @@ from .adapters import CRL_SOURCE, US_TRIALS
 from .records import MAX_CARD_NAME, encode_metadata, index_terms, record_data
 from .sources import ADAPTER_COUNTRIES
 
-CURRENT_VERSION = 5
+CURRENT_VERSION = 6
 
 
 def create_tables(db, schema):
@@ -204,8 +204,8 @@ def prepare_schema(db, schema):
             create_tables(db, EVENT_SCHEMA)
             for row in db.execute(
                 """SELECT id,country,kind,metadata FROM versions
-                   WHERE ? < 4 OR source=?""",
-                (version, CRL_SOURCE),
+                   WHERE ? < 4 OR (? < 5 AND source=?) OR kind='trial'""",
+                (version, version, CRL_SOURCE),
             ):
                 index_event(
                     db,
@@ -214,7 +214,8 @@ def prepare_schema(db, schema):
                     row["kind"],
                     json.loads(row["metadata"]),
                 )
-            migrate_source_aliases(db)
+            if version < 5:
+                migrate_source_aliases(db)
 
             if db.execute("PRAGMA foreign_key_check").fetchone():
                 raise ValueError("Нарушены связи при обновлении базы")

@@ -1,5 +1,6 @@
 """Регрессии границ календарного периода, покрытия и старых импортов."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +8,8 @@ from unittest.mock import Mock
 
 from pharmradar import collect, store, web
 from pharmradar.blocks.monitoring.adapters import (
+    CN_CT_TRIALS,
+    JP_CT_TRIALS,
     US_CRL,
     US_REGISTRATION,
     US_TRIALS,
@@ -28,9 +31,9 @@ class PeriodTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        path = Path(directory.name) / "catalog.sqlite3"
-        initialize(path, demo=True)
-        self.db = connect(path)
+        self.path = Path(directory.name) / "catalog.sqlite3"
+        initialize(self.path, demo=True)
+        self.db = connect(self.path)
         self.addCleanup(self.db.close)
 
     def test_inclusive_filter_and_legacy_dates(self):
@@ -144,6 +147,83 @@ class PeriodTests(unittest.TestCase):
         self.assertIn(
             "требуется повторная загрузка", coverage_text(coverage(self.db))
         )
+
+    def test_multicountry_trial_load_preserves_one_event_and_three_countries(
+        self,
+    ):
+        nct, posted = "NCT06991556", "2025-06-03"
+        protocol = {
+            "identificationModule": {"nctId": nct},
+            "statusModule": {"lastUpdatePostDateStruct": {"date": posted}},
+            "designModule": {"phases": ["PHASE2"]},
+            "conditionsModule": {"conditions": ["Prostate cancer"]},
+            "armsInterventionsModule": {
+                "interventions": [{"type": "DRUG", "name": "JSB462"}]
+            },
+            "contactsLocationsModule": {
+                "locations": [
+                    {"country": name}
+                    for name in ("United States", "Japan", "China")
+                ]
+            },
+        }
+        response = {"studies": [{"protocolSection": protocol}]}
+        body = json.dumps(response).encode()
+        download = Mock(return_value=(body, 200))
+
+        def collector(db, adapter, start, until):
+            return sync(db, adapter, start, until, downloader=download)
+
+        load_period(
+            self.db, posted, posted, "trial", country="US", collector=collector
+        )
+        original = search(self.db, q=nct)["items"][0]["id"]
+        # База v5 хранила страну в ключе даже для международного протокола.
+        with self.db:
+            old_key = json.dumps(
+                ["US", "trial", "ClinicalTrials.gov", f"{nct}/{posted}"]
+            )
+            self.db.execute(
+                "UPDATE event_keys SET event_key=? WHERE version_id=?",
+                (old_key, original),
+            )
+            self.db.execute("PRAGMA user_version=5")
+        initialize(self.path)
+        for code, adapter, term in (
+            ("JP", JP_CT_TRIALS, "Japan"),
+            ("CN", CN_CT_TRIALS, "China"),
+        ):
+            result = load_period(
+                self.db,
+                posted,
+                posted,
+                "trial",
+                country=code,
+                collector=collector,
+            )
+            self.assertEqual(result["records"], 1)
+            self.assertFalse(result["errors"])
+            self.assertIn(term, download.call_args.args[0])
+            self.assertFalse(
+                list(missing_windows(self.db, adapter, posted, "2025-06-04"))
+            )
+        for query in ("ARV766", "JSB462", "luxdegalutamide"):
+            hits = search(self.db, q=query)
+            self.assertEqual(hits["total"], 1)
+            item = hits["items"][0]
+            self.assertEqual(set(item["countries"]), {"US", "JP", "CN"})
+            self.assertIn(original, [r["id"] for r in item["confirmations"]])
+        for code in ("US", "JP", "CN"):
+            hits = search(
+                self.db,
+                q="рак предстательной железы",
+                country=code,
+                kind="trial",
+                on=posted,
+            )
+            self.assertEqual(hits["total"], 1)
+        with self.assertRaisesRegex(ValueError, "импорт"):
+            load_period(self.db, posted, posted, "registration", country="JP")
 
     def test_existing_python_imports_reach_new_packages(self):
         self.assertIs(store.search, search)
