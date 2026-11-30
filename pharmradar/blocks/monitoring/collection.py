@@ -13,6 +13,7 @@ from .adapters import (
     ADAPTERS,
     CT_TRIAL_COUNTRIES,
     PARSERS,
+    REGIONAL_TRIALS,
     TRIAL_PAGE_SIZE,
     US_CRL,
     decode_page,
@@ -206,6 +207,12 @@ def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
             )
             if adapter == russia.RU_TRIALS:
                 note = "Разрешения Минздрава по дате создания РКИ, все фазы."
+            if adapter in REGIONAL_TRIALS:
+                note = (
+                    "Протоколы ClinicalTrials.gov всех фаз с центром в стране "
+                    "и лекарственным или биологическим вмешательством. Номера "
+                    "других реестров берутся из полей протокола при наличии."
+                )
             if adapter == russia.RU_REGISTRATION:
                 note = (
                     "Регистрация и аннулирование РУ по датам в выгрузке ГРЛС."

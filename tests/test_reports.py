@@ -64,7 +64,11 @@ class ReportTests(unittest.TestCase):
     def test_details_requested_separately_and_not_persisted(self):
         nct = "NCT12345678"
         protocol = {
-            "identificationModule": {"nctId": nct, "briefTitle": "TITLE_ONLY"},
+            "identificationModule": {
+                "nctId": nct,
+                "briefTitle": "TITLE_ONLY",
+                "secondaryIdInfos": [{"id": "jRCT 2021220002"}],
+            },
             "statusModule": {
                 "lastUpdatePostDateStruct": {"date": "2025-06-02"}
             },
@@ -95,6 +99,10 @@ class ReportTests(unittest.TestCase):
         download.assert_called_once()
         self.assertIn(nct, download.call_args.args[0])
         self.assertIn("DETAIL_ONLY", str(report["sections"]))
+        self.assertIn(
+            {"title": "Номера других реестров", "text": "jRCT2021220002"},
+            report["sections"],
+        )
         self.assertEqual(self.db.total_changes, changes)
         dump = "\n".join(self.db.iterdump())
         self.assertNotIn("DETAIL_ONLY", dump)

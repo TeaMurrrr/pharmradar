@@ -13,10 +13,12 @@ from pharmradar.blocks.monitoring.adapters import (
     CRL_FILENAME,
     CT_TRIAL_COUNTRIES,
     FDA_PAGE_SIZE,
+    LEGACY_CT_ADAPTERS,
     US_CRL,
     US_REGISTRATION,
     crl_applications,
     crl_event_key,
+    registry_ids,
 )
 from pharmradar.blocks.monitoring.collection import fetch
 from pharmradar.blocks.monitoring.periods import exclusive_end
@@ -32,7 +34,7 @@ def trial_report(record, download):
         raise ValueError("Для этой записи не подтверждён номер NCT")
     fields = (
         "NCTId,BriefTitle,OverallStatus,LastUpdatePostDate,BriefSummary,"
-        "EligibilityCriteria,Phase,Condition"
+        "EligibilityCriteria,Phase,Condition,OrgStudyId,SecondaryId"
     )
     url = f"https://clinicaltrials.gov/api/v2/studies/{nct}?" + urlencode(
         {"fields": fields}
@@ -46,6 +48,7 @@ def trial_report(record, download):
     posted = status.get("lastUpdatePostDateStruct", {}).get("date")
     sections = [
         ("Исследование", ident.get("briefTitle")),
+        ("Номера других реестров", ", ".join(registry_ids(ident))),
         ("Версия реестра", day_label(posted)),
         ("Статус", status.get("overallStatus")),
         (
@@ -216,7 +219,9 @@ def load_report(record, download=fetch):
         origin, sections, links = rki_report(record, download)
     elif adapter == russia.RU_REGISTRATION:
         origin, sections, links = grls_report(record, download)
-    elif adapter in CT_TRIAL_COUNTRIES:
+    elif (
+        adapter in CT_TRIAL_COUNTRIES or adapter in LEGACY_CT_ADAPTERS.values()
+    ):
         origin, sections, links = trial_report(record, download)
     elif adapter == US_REGISTRATION:
         origin, sections, links = fda_report(record, download)

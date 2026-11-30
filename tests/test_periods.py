@@ -274,3 +274,53 @@ class PeriodTests(unittest.TestCase):
         self.assertIs(collect.sync, sync)
         self.assertEqual(collect.US_TRIALS, US_TRIALS)
         self.assertIs(web.Handler, Handler)
+
+    def test_regional_phase_three_and_local_registry_numbers(self):
+        stamp = "2025-06-07"
+        nct = "NCT00000001"
+        protocol = {
+            "identificationModule": {
+                "nctId": nct,
+                "orgStudyIdInfo": {"id": "CTR20242999"},
+                "secondaryIdInfos": [
+                    {"id": "ChiCTR-IPR-15006209"},
+                    {"id": "jRCT 2021220002"},
+                    {"id": "C000000183 (by UMIN)"},
+                    {"id": "jRCT"},
+                ],
+            },
+            "statusModule": {"lastUpdatePostDateStruct": {"date": stamp}},
+            "designModule": {"phases": ["PHASE3"]},
+            "conditionsModule": {"conditions": ["Prostate cancer"]},
+            "armsInterventionsModule": {
+                "interventions": [{"type": "DRUG", "name": "Test Drug"}],
+            },
+            "contactsLocationsModule": {
+                "locations": [{"country": "China"}, {"country": "Japan"}],
+            },
+        }
+        body = json.dumps(
+            {"studies": [{"protocolSection": protocol}]}
+        ).encode()
+        download = Mock(return_value=(body, 200))
+        for adapter in (JP_CT_TRIALS, CN_CT_TRIALS, CN_CT_TRIALS):
+            sync(self.db, adapter, stamp, "2025-06-08", downloader=download)
+            self.assertIn("SecondaryId", download.call_args.args[0])
+            self.assertIn("InterventionType", download.call_args.args[0])
+        for query in (
+            nct,
+            "CTR20242999",
+            "ChiCTR-IPR-15006209",
+            "jRCT2021220002",
+            "jRCT 2021220002",
+            "C000000183",
+            "C000000183 (by UMIN)",
+            "рак предстательной железы",
+        ):
+            hits = search(self.db, q=query, on=stamp)
+            self.assertEqual(hits["total"], 1, query)
+            item = hits["items"][0]
+            self.assertEqual(item["molecule"], "Test Drug")
+            self.assertEqual(set(item["countries"]), {"CN", "JP"})
+            self.assertEqual(item["source"], "ClinicalTrials.gov")
+            self.assertEqual(item["type_label"], "КИ · PHASE3")

@@ -7,6 +7,7 @@ from pharmradar.blocks.identity.aliases import MAX_ALIAS_LENGTH, MAX_ALIASES
 from pharmradar.blocks.identity.cards import cards_by_event
 from pharmradar.blocks.identity.spellings import query_equivalents, spellings
 
+from .adapters import LOCAL_TRIAL_ID, registry_numbers
 from .records import COUNTRIES, KINDS, day, normalize
 from .russia import RU_REGISTRATION
 
@@ -21,6 +22,11 @@ def _text_matches(query, aliases):
     """Подготовить FTS и точные имена для одного объединённого поиска."""
     patterns, names = [], []
     for candidate in (query, *aliases):
+        if LOCAL_TRIAL_ID.fullmatch(candidate.strip()):
+            for identifier in registry_numbers(candidate):
+                words = " ".join(WORD.findall(normalize(identifier)))
+                patterns.append(f'"{words}"')
+            continue
         tokens = WORD.findall(normalize(candidate))
         if not tokens:
             continue

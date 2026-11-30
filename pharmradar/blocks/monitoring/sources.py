@@ -6,6 +6,7 @@ from .adapters import (
     CRL_SOURCE,
     CT_SOURCE,
     JP_CT_TRIALS,
+    LEGACY_CT_ADAPTERS,
     RU_CT_TRIALS,
     US_CRL,
     US_REGISTRATION,
@@ -99,6 +100,13 @@ SOURCES = {
 
 ADAPTER_COUNTRIES = {a: c for c, _, _, _, a in SOURCES.values() if a}
 ADAPTER_COUNTRIES[mhlw_archive.ADAPTER] = SOURCES["mhlw"][0]
+ADAPTER_COUNTRIES.update(
+    {old: ADAPTER_COUNTRIES[new] for new, old in LEGACY_CT_ADAPTERS.items()}
+)
+ALTERNATE_ADAPTERS = {
+    **LEGACY_CT_ADAPTERS,
+    MHLW_NOTICES: mhlw_archive.ADAPTER,
+}
 
 
 def source_overview(db):
@@ -122,7 +130,7 @@ def source_overview(db):
                 kind,
                 adapter,
                 "import:" + code,
-                mhlw_archive.ADAPTER if code == "mhlw" else None,
+                ALTERNATE_ADAPTERS.get(adapter),
                 name,
             ),
         ).fetchone()

@@ -10,16 +10,29 @@ from . import mhlw_archive, publications, purplebook, russia
 from .records import day
 
 US_TRIALS = "ctgov-v2.1"
-RU_CT_TRIALS = "ctgov-ru-v1"
-JP_CT_TRIALS = "ctgov-jp-v1"
-CN_CT_TRIALS = "ctgov-cn-v1"
+RU_CT_TRIALS = "ctgov-ru-v2"
+JP_CT_TRIALS = "ctgov-jp-v2"
+CN_CT_TRIALS = "ctgov-cn-v2"
 CT_SOURCE = "ClinicalTrials.gov"
-CT_TRIAL_COUNTRIES = {
-    US_TRIALS: "United States",
+REGIONAL_TRIALS = {
     RU_CT_TRIALS: "Russia",
     JP_CT_TRIALS: "Japan",
     CN_CT_TRIALS: "China",
 }
+LEGACY_CT_ADAPTERS = {
+    RU_CT_TRIALS: "ctgov-ru-v1",
+    JP_CT_TRIALS: "ctgov-jp-v1",
+    CN_CT_TRIALS: "ctgov-cn-v1",
+}
+CT_TRIAL_COUNTRIES = {US_TRIALS: "United States", **REGIONAL_TRIALS}
+LOCAL_TRIAL_ID = re.compile(
+    r"(?<!\w)(?:jRCT[ :]*([sabct]?\d{9,10})|"
+    r"UMIN(?:[-_]?(?:CTR|ID))?[ :]*(C?\d{9}_?)|"
+    r"(C\d{9})\s*\(by UMIN\)|"
+    r"ChiCTR(?:[- ]([a-z]{3}))?[- ]?(\d{8,10})|"
+    r"CTR((?:201[3-9]|20[2-9]\d)\d{4}))(?!\w)",
+    re.I,
+)
 US_REGISTRATION = "drugsfda-v1"
 US_CRL = "openfda-crl-v1"
 CRL_SOURCE = "FDA Complete Response Letters"
@@ -77,6 +90,12 @@ def request_url(adapter, start, until, cursor, *, trial_size=TRIAL_PAGE_SIZE):
             "fields": fields,
             "sort": "LastUpdatePostDate:asc",
         }
+        if adapter in REGIONAL_TRIALS:
+            params["fields"] += ",OrgStudyId,SecondaryId"
+            params["filter.advanced"] += (
+                " AND (AREA[InterventionType]DRUG"
+                " OR AREA[InterventionType]BIOLOGICAL)"
+            )
         if cursor:
             params["pageToken"] = cursor
         return "https://clinicaltrials.gov/api/v2/studies?" + urlencode(params)
@@ -108,8 +127,46 @@ def request_url(adapter, start, until, cursor, *, trial_size=TRIAL_PAGE_SIZE):
     return "https://api.fda.gov/drug/drugsfda.json?" + urlencode(params)
 
 
-def trial_records(page, start, until, *, country="United States"):
-    """Отобрать ранние лекарственные протоколы с центром в нужной стране.
+def registry_ids(ident):
+    """Взять номера местных реестров из полей идентификации протокола."""
+    return registry_numbers(
+        ident.get("orgStudyIdInfo", {}).get("id", ""),
+        *(item.get("id", "") for item in ident.get("secondaryIdInfos", [])),
+    )
+
+
+def registry_numbers(*identifiers):
+    """Нормализовать написание номера и сохранить старый префикс UMIN C."""
+    references = []
+    for identifier in identifiers:
+        for (
+            jrct,
+            umin,
+            umin_by,
+            chi_type,
+            chi_num,
+            ctr,
+        ) in LOCAL_TRIAL_ID.findall(identifier or ""):
+            if jrct:
+                references.append("jRCT" + jrct.casefold())
+            elif umin_by or umin.upper().startswith("C"):
+                references.append((umin_by or umin).upper())
+            elif umin:
+                references.append("UMIN" + umin)
+            elif chi_num:
+                chi_prefix = (
+                    f"ChiCTR-{chi_type.upper()}-" if chi_type else "ChiCTR"
+                )
+                references.append(chi_prefix + chi_num)
+            elif ctr:
+                references.append("CTR" + ctr)
+    return list(dict.fromkeys(references))
+
+
+def trial_records(
+    page, start, until, *, country="United States", all_phases=False
+):
+    """Отобрать лекарственные протоколы с центром в нужной стране.
 
     Страна относится к месту проведения. Источник различает публикации
     версий одного протокола по дате последнего обновления.
@@ -125,8 +182,12 @@ def trial_records(page, start, until, *, country="United States"):
         phases = protocol.get("designModule", {}).get("phases", [])
         # Совмещённая фаза проходит по любому раннему компоненту.
         # Отсутствующую или неприменимую фазу оставляем для разбора.
-        if phases and not set(phases).intersection(
-            ("EARLY_PHASE1", "PHASE1", "PHASE2", "NA")
+        if (
+            not all_phases
+            and phases
+            and not set(phases).intersection(
+                ("EARLY_PHASE1", "PHASE1", "PHASE2", "NA")
+            )
         ):
             continue
         status = protocol["statusModule"]
@@ -148,6 +209,7 @@ def trial_records(page, start, until, *, country="United States"):
         names = list(dict.fromkeys(i["name"] for i in drugs))
         conditions = protocol.get("conditionsModule", {}).get("conditions", [])
         nct = ident["nctId"]
+        references = registry_ids(ident)
         phase = "/".join(phases) if phases else "не указана"
         yield dict(
             key=f"{nct}/{posted}",
@@ -156,10 +218,11 @@ def trial_records(page, start, until, *, country="United States"):
             study_id=nct,
             published=posted,
             event_date=None,
-            subtitle=nct,
+            subtitle=" · ".join((nct, *references)),
             type_label="КИ · " + phase,
             aliases=[
                 *conditions,
+                *references,
                 *[a for i in drugs for a in i.get("otherNames", [])],
             ],
             entities=[
@@ -349,7 +412,11 @@ def crl_event_key(record):
 
 PARSERS = {
     **{
-        adapter: partial(trial_records, country=country)
+        adapter: partial(
+            trial_records,
+            country=country,
+            all_phases=adapter in REGIONAL_TRIALS,
+        )
         for adapter, country in CT_TRIAL_COUNTRIES.items()
     },
     US_REGISTRATION: fda_records,
