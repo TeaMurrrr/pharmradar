@@ -25,6 +25,7 @@ from pharmradar.blocks.monitoring.periods import (
     missing_windows,
     refresh_catalog,
 )
+from pharmradar.blocks.monitoring.purplebook import ADAPTER as PURPLE_BOOK
 from pharmradar.blocks.monitoring.repository import initialize
 from pharmradar.blocks.workbench.console import coverage_text
 from pharmradar.blocks.workbench.web import Handler, refresh_in_background
@@ -159,7 +160,7 @@ class PeriodTests(unittest.TestCase):
         self.assertEqual(result["errors"][0]["source"], US_REGISTRATION)
         self.assertEqual(
             [call.args[1] for call in failing.call_args_list],
-            [US_REGISTRATION, US_CRL],
+            [US_REGISTRATION, US_CRL, PURPLE_BOOK],
         )
 
     def test_unfinished_calendar_days_can_be_checked_again(self):

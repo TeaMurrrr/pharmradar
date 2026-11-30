@@ -12,7 +12,7 @@ from unittest.mock import patch
 from pharmradar.blocks.monitoring.adapters import US_CRL
 from pharmradar.blocks.monitoring.catalog import report_locator, search
 from pharmradar.blocks.monitoring.collection import sync
-from pharmradar.blocks.monitoring.periods import load_period
+from pharmradar.blocks.monitoring.periods import load_period, missing_windows
 from pharmradar.blocks.monitoring.publications import (
     MHLW_BASE,
     MHLW_INDEX,
@@ -24,6 +24,8 @@ from pharmradar.blocks.monitoring.publications import (
     PMDA_LIST,
     PMDA_PATH,
 )
+from pharmradar.blocks.monitoring.purplebook import ADAPTER as PURPLE_BOOK
+from pharmradar.blocks.monitoring.purplebook import INDEX as PURPLE_BOOK_INDEX
 from pharmradar.blocks.monitoring.repository import import_bundle, initialize
 from pharmradar.blocks.monitoring.sources import SOURCES, source_overview
 from pharmradar.blocks.workbench.reports import load_report
@@ -188,6 +190,149 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(result["items"][0]["molecule"], "Target")
         self.assertIsNone(result["items"][0]["event_date"])
         self.assertEqual(result["items"][0]["run"], rid)
+
+    def test_purple_book_uses_approval_dates_and_groups_presentations(self):
+        from openpyxl import Workbook
+
+        base = "https://www.accessdata.fda.gov/drugsatfda_docs/PurpleBook"
+        june = base + "/2024/june.xlsx"
+        august = base + "/2024/august.xlsx"
+        index = (
+            f'<p>June 2024 <a href="{june}">XLSX</a></p>'
+            f'<p>August 2024 <a href="{august}">XLSX</a></p>'
+        ).encode()
+        book = Workbook()
+        sheet = book.active
+        sheet.append(["Monthly changes"])
+        sheet.append(
+            [
+                "N/R/U",
+                "BLA Number",
+                "Proper Name",
+                "Proprietary Name",
+                "Approval Date",
+                "Supplement Number",
+                "Submission Type",
+                "Strength",
+            ]
+        )
+        sheet.append(
+            [
+                "R",
+                125522,
+                "testmab",
+                "Brand ABC",
+                "June 28, 2024",
+                0,
+                "Original",
+                "10mg",
+            ]
+        )
+        sheet.append(
+            [
+                "U",
+                "125522",
+                "testmab",
+                "Brand ABC",
+                "06/28/2024",
+                None,
+                "Original",
+                "20mg",
+            ]
+        )
+        sheet.append(
+            [
+                "U",
+                "125522",
+                "testmab",
+                "Brand ABC",
+                "06/28/2024",
+                "003",
+                "Supplement",
+                "30mg",
+            ]
+        )
+        sheet.append(
+            [
+                "R",
+                125523,
+                "oldmab",
+                "Old",
+                "6/27/2024",
+                None,
+                "Original",
+                "10mg",
+            ]
+        )
+        workbook = BytesIO()
+        book.save(workbook)
+        book.close()
+        pages = {PURPLE_BOOK_INDEX: index}
+        pages.update(dict.fromkeys((june, august), workbook.getvalue()))
+
+        fda = {
+            "scope": "2024-06-28/2024-06-29",
+            "streams": [
+                dict(
+                    country="US",
+                    kind="registration",
+                    source_code="drugsfda",
+                    coverage="partial",
+                    note="Проверочная запись Drugs@FDA",
+                    records=[
+                        dict(
+                            key="BLA125522/ORIG/2/2024-06-28",
+                            molecule="testmab",
+                            type_label="Одобрение FDA",
+                            event_date="2024-06-28",
+                            links=[
+                                dict(title="FDA", url="https://www.fda.gov/")
+                            ],
+                        )
+                    ],
+                )
+            ],
+        }
+        with self.db:
+            import_bundle(self.db, json.dumps(fda).encode(), "fda.json")
+        for _ in range(2):
+            rid = sync(
+                self.db,
+                PURPLE_BOOK,
+                "2024-06-28",
+                "2024-06-29",
+                downloader=lambda url: (pages[url], 200),
+            )
+            hits = search(self.db, q="Brand ABC")
+            self.assertEqual(hits["total"], 2)
+            self.assertEqual(search(self.db, q="oldmab")["total"], 0)
+            sources = [
+                {p["source"] for p in item["confirmations"]}
+                for item in hits["items"]
+            ]
+            self.assertIn({"Drugs@FDA", "Purple Book"}, sources)
+            self.assertIn({"Purple Book"}, sources)
+            self.assertTrue(
+                all(item["published"] is None for item in hits["items"])
+            )
+        self.db.execute(
+            "UPDATE runs SET started=? WHERE adapter=?",
+            ("2024-07-01T00:00:00+00:00", PURPLE_BOOK),
+        )
+        self.assertEqual(
+            list(
+                missing_windows(
+                    self.db, PURPLE_BOOK, "2024-06-28", "2024-06-29"
+                )
+            ),
+            [("2024-06-28", "2024-06-29")],
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status FROM runs WHERE id=?", (rid,)
+            ).fetchone()[0],
+            "partial",
+        )
 
     def test_crl_numeric_application_and_deferred_document(self):
         letter = dict(

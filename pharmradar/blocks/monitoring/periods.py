@@ -3,6 +3,7 @@
 from datetime import date, datetime, timedelta, timezone
 from http.client import HTTPException
 
+from . import purplebook
 from .adapters import ADAPTERS
 from .catalog import observation_count
 from .collection import sync
@@ -44,7 +45,10 @@ def missing_windows(db, adapter, start, until):
         left, right = row["scope"].split("/")
         # В день начала среза ещё могут появиться записи. Даже если при
         # сборе указали будущий конец, окончательно покрыты прошедшие дни.
-        right = min(right, row["checked_day"]) if row["checked_day"] else left
+        checked = row["checked_day"]
+        if checked and adapter == purplebook.ADAPTER:
+            checked = purplebook.settled_before(checked)
+        right = min(right, checked) if checked else left
         if left >= right or right <= cursor:
             continue
         if left >= until:

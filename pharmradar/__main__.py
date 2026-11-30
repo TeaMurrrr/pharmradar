@@ -36,6 +36,7 @@ SYNC_SOURCES = {
     **{code: item[-1] for code, item in CT_SOURCES.items()},
     "fda": US_REGISTRATION,
     "crl": US_CRL,
+    "purplebook": SOURCES["purplebook"][-1],
     "rki": RU_TRIALS,
     "grls": RU_REGISTRATION,
     "pmda": SOURCES["pmda"][-1],

@@ -1,5 +1,6 @@
 """Паспорта источников событий и способы пополнения локального индекса."""
 
+from . import purplebook
 from .adapters import (
     CN_CT_TRIALS,
     CRL_SOURCE,
@@ -50,9 +51,9 @@ SOURCES = {
     "purplebook": (
         "US",
         "registration",
-        "Purple Book",
-        "https://purplebooksearch.fda.gov/downloads",
-        None,
+        purplebook.SOURCE,
+        purplebook.INDEX,
+        purplebook.ADAPTER,
     ),
     "jrct": ("JP", "trial", "jRCT", "https://jrct.mhlw.go.jp/", None),
     "jprn": ("JP", "trial", "JPRN", "https://rctportal.mhlw.go.jp/en/", None),
@@ -134,7 +135,7 @@ def source_overview(db):
                     "registry"
                     if code in ("rki", "grls")
                     else "publication"
-                    if adapter in FEEDS
+                    if adapter in FEEDS or adapter == purplebook.ADAPTER
                     else "api"
                     if adapter
                     else "import"

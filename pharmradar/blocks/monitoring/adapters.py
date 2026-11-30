@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from urllib.parse import quote, urlencode
 
-from . import publications, russia
+from . import publications, purplebook, russia
 from .records import day
 
 US_TRIALS = "ctgov-v2.1"
@@ -29,6 +29,7 @@ ADAPTERS = {
     **dict.fromkeys(CT_TRIAL_COUNTRIES, "trial"),
     US_REGISTRATION: "registration",
     US_CRL: "registration",
+    purplebook.ADAPTER: "registration",
     russia.RU_TRIALS: "trial",
     russia.RU_REGISTRATION: "registration",
     **dict.fromkeys(publications.FEEDS, "registration"),
@@ -41,6 +42,8 @@ TRIAL_PAGE_SIZE = 1000
 
 def request_url(adapter, start, until, cursor, *, trial_size=TRIAL_PAGE_SIZE):
     """Построить запрос к реестру для полуоткрытого окна [start, until)."""
+    if adapter == purplebook.ADAPTER:
+        return purplebook.request_url(cursor)
     if adapter in publications.FEEDS:
         return publications.request_url(adapter, cursor)
     # Оба реестра принимают включительную правую границу. Вычитание
@@ -257,6 +260,8 @@ def decode_page(adapter, body, status, cursor, *, start="", until=""):
     """Вернуть страницу и указатель продолжения в формате её источника."""
     # ClinicalTrials.gov выдаёт непрозрачный pageToken, openFDA ждёт
     # смещение на число уже прочитанных заявок. Сохраняем его как текст.
+    if adapter == purplebook.ADAPTER:
+        return purplebook.decode_page(body, cursor, start, until)
     if adapter in publications.FEEDS:
         return publications.decode_page(adapter, body, cursor, start, until)
     if adapter == russia.RU_TRIALS:
@@ -344,6 +349,7 @@ PARSERS = {
     },
     US_REGISTRATION: fda_records,
     US_CRL: crl_records,
+    purplebook.ADAPTER: purplebook.records,
     russia.RU_TRIALS: russia.rki_records,
     russia.RU_REGISTRATION: russia.grls_records,
     **publications.PARSERS,

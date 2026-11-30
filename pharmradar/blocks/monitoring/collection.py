@@ -8,7 +8,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
-from . import publications, russia
+from . import publications, purplebook, russia
 from .adapters import (
     ADAPTERS,
     CT_TRIAL_COUNTRIES,
@@ -25,9 +25,15 @@ from .sources import ADAPTER_COUNTRIES
 
 def fetch(url):
     """Загрузить страницу с ограниченными повторами временных ошибок."""
+    accept = "application/json"
+    if url == purplebook.INDEX or url.startswith(
+        f"https://{purplebook.FILE_HOST}/drugsatfda_docs/PurpleBook/"
+    ):
+        # FDA отвечает 406, если запросить JSON у оглавления или XLSX.
+        accept = "*/*"
     request = Request(
         url,
-        headers={"Accept": "application/json", "User-Agent": "Pharmradar/0.1"},
+        headers={"Accept": accept, "User-Agent": "Pharmradar/0.1"},
     )
     for attempt in range(3):
         delay = 2**attempt
@@ -182,6 +188,8 @@ def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
                 record = json.loads(entry["metadata"])
                 if adapter == publications.MHLW_NOTICES:
                     record = publications.match_mhlw(db, record)
+                if adapter == purplebook.ADAPTER:
+                    record = purplebook.match_drugsfda(db, record)
                 if record is not None:
                     observe(db, run, entry["seq"], record)
             db.execute("DELETE FROM staged WHERE run_id=?", (rid,))
@@ -207,6 +215,8 @@ def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
                 # реестр содержит и решения, которых в этих списках нет.
                 note = publications.NOTES[adapter]
                 status = "partial"
+            if adapter == purplebook.ADAPTER:
+                note, status = purplebook.NOTE, "partial"
             db.execute(
                 "UPDATE runs SET status=?,note=?,finished=? WHERE id=?",
                 (status, note, now(), rid),
