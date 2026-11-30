@@ -1,0 +1,61 @@
+"""Публикации протокола и датированные сверки клинических сообщений."""
+
+import re
+from urllib.parse import urlencode
+
+REFERENCE_TYPES = {
+    "RESULT": "Результаты по классификации реестра",
+    "DERIVED": "Автоматическая связь реестра с PubMed",
+    "BACKGROUND": "Справочная литература",
+}
+
+
+def publication_evidence(protocol):
+    """Вернуть библиографию протокола и ссылки для проверки в PubMed."""
+    nct = protocol["identificationModule"]["nctId"]
+    refs = protocol.get("referencesModule", {}).get("references", [])
+    sections = []
+    links = {}
+    for i, ref in enumerate(refs):
+        pmid = str(ref.get("pmid", ""))
+        citation = ref.get("citation")
+        kind = ref.get("type")
+        label = REFERENCE_TYPES.get(kind, kind or "Тип публикации не указан")
+        lines = [f"protocolSection.referencesModule.references[{i}]"]
+        if citation:
+            lines.append(citation)
+        if re.fullmatch(r"[1-9][0-9]*", pmid):
+            lines.append(f"PMID {pmid}")
+            links[f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/"] = f"PMID {pmid}"
+        sections.append((label, "\n".join(lines)))
+    if not refs:
+        sections.append(("Литература протокола", "В записи нет библиографии."))
+    query = urlencode({"term": f'"{nct}"'})
+    links[f"https://pubmed.ncbi.nlm.nih.gov/?{query}"] = (
+        f"Найти публикации по {nct} в PubMed"
+    )
+
+    # Две страницы тезисов описывают один срез. Подтверждение относится
+    # только к указанной группе и исходу, а не ко всем результатам NCT.
+    if nct == "NCT05067140":
+        sections.append(
+            (
+                "Историческая сверка · ARV-766 · 30/05/2024",
+                "Тезисы ASCO 5011 и публикация в приложении JCO описывают "
+                "один анализ на 15/12/2023. Из 103 получавших ARV-766 "
+                "у 30 выявили мутации AR LBD. Среди 28 пациентов этой "
+                "подгруппы с оцениваемым ПСА у 14 снижение составило "
+                "не менее 50% (PSA50). Основание сверки — одна когорта, "
+                "исход и дата анализа в тезисах 5011, раздел Results. "
+                "Обе ссылки подтверждают один результат.",
+            )
+        )
+        links["https://www.asco.org/abstracts-presentations/234518"] = (
+            "ASCO · тезисы 5011"
+        )
+        links["https://ascopubs.org/doi/10.1200/JCO.2024.42.16_suppl.5011"] = (
+            "JCO · те же тезисы в приложении журнала"
+        )
+    return sections, [
+        {"title": title, "url": url} for url, title in links.items()
+    ]

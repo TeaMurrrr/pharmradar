@@ -7,6 +7,7 @@ from datetime import date
 from urllib.parse import urlencode, urlsplit
 
 from pharmradar.blocks.evidence.outcomes import outcome_sections
+from pharmradar.blocks.evidence.publications import publication_evidence
 from pharmradar.blocks.identity.aliases import request_json
 from pharmradar.blocks.monitoring import russia
 from pharmradar.blocks.monitoring.adapters import (
@@ -72,6 +73,9 @@ def trial_report(record, download):
         )
     sections.extend(outcome_sections(study))
     links = [*record["links"], {"title": "Исходная запись API", "url": url}]
+    articles, references = publication_evidence(protocol)
+    sections.extend(articles)
+    links.extend(references)
     return "Актуальная запись ClinicalTrials.gov", sections, links
 
 
