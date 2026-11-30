@@ -147,8 +147,61 @@ function showDirectoryCard(card) {
   cardDetail.replaceChildren(
     el("h3", card.name), el("p", card.aliases.length
       ? "Алиасы · " + card.aliases.join(", ") : "Алиасы ещё не добавлены."),
-    events, form, status
+    events
   );
+  if (card.kind === "drug") cardDetail.append(dossierSources(card));
+  cardDetail.append(form, status);
+}
+
+function dossierSources(card) {
+  const panel = el("section");
+  const button = el("button", "Основания досье", "outline");
+  button.type = "button";
+  const list = el("ol");
+  const message = el("p");
+  message.setAttribute("role", "status");
+  let next = 0;
+  let bounds;
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      bounds = bounds || dateRange(sinceInput.value, throughInput.value);
+      const params = new URLSearchParams({...bounds, offset: next});
+      const data = await cardRequest("/" + card.id + "/dossier-sources?" + params);
+      for (const event of data.events) {
+        const row = el("li");
+        row.append(el("strong", event.title));
+        for (const proof of event.proofs) {
+          const info = el("details");
+          info.append(el("summary", [proof.source, proof.key, labels[proof.country]].join(" · ")));
+          info.append(el("p", "Публикация: " + (displayDay(proof.published) || "не указана")
+            + " · Событие: " + (displayDay(proof.event_date) || "дата не указана")));
+          info.append(el("p", "Версия " + proof.id + " · Срез " + proof.run
+            + " · Получено " + displayTime(proof.retrieved) + " · SHA-256 " + proof.sha));
+          for (const link of proof.links) {
+            const a = el("a", link.title);
+            a.href = link.url;
+            info.append(a, el("br"));
+          }
+          row.append(info);
+        }
+        list.append(row);
+      }
+      next += data.events.length;
+      const period = [data.since && "с " + displayDay(data.since),
+        data.through && "по " + displayDay(data.through)].filter(Boolean).join(" ");
+      message.textContent = "Текущие версии каталога · " + (period || "за все даты")
+        + " · Событий: " + next + " из " + data.total;
+      button.hidden = next >= data.total;
+      button.textContent = "Показать ещё";
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  panel.append(message, list, button);
+  return panel;
 }
 
 if (local) {

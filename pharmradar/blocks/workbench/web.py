@@ -31,6 +31,7 @@ from pharmradar.blocks.monitoring.repository import import_bundle
 from pharmradar.blocks.monitoring.sources import source_overview
 from pharmradar.database import ROOT, connect
 
+from .dossier import dossier_sources
 from .reports import load_report, summarize_report
 
 STATIC = ROOT / "frontend" / "dist"
@@ -274,6 +275,20 @@ class Handler(BaseHTTPRequestHandler):
             # один снимок, пока SQL получает количество и страницу выдачи.
             with closing(connect(self.server.db_path, reader=True)) as db:
                 db.execute("BEGIN")
+                dossier = re.fullmatch(
+                    r"/api/cards/([0-9]{1,18})/dossier-sources", path.path
+                )
+                if dossier:
+                    params = parse_qs(path.query, max_num_fields=3)
+                    return self.json(
+                        dossier_sources(
+                            db,
+                            int(dossier[1]),
+                            params.get("since", [""])[-1],
+                            params.get("through", [""])[-1],
+                            int(params.get("offset", ["0"])[-1]),
+                        )
+                    )
                 if path.path == "/api/cards":
                     params = parse_qs(path.query, max_num_fields=4)
                     return self.json(
