@@ -99,6 +99,7 @@ class ReportTests(unittest.TestCase):
         download.assert_called_once()
         self.assertIn(nct, download.call_args.args[0])
         self.assertIn("DETAIL_ONLY", str(report["sections"]))
+        self.assertIn("нет таблицы результатов", str(report["sections"]))
         self.assertIn(
             {"title": "Номера других реестров", "text": "jRCT2021220002"},
             report["sections"],

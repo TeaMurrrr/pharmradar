@@ -6,6 +6,7 @@ import re
 from datetime import date
 from urllib.parse import urlencode, urlsplit
 
+from pharmradar.blocks.evidence.outcomes import outcome_sections
 from pharmradar.blocks.identity.aliases import request_json
 from pharmradar.blocks.monitoring import russia
 from pharmradar.blocks.monitoring.adapters import (
@@ -32,15 +33,10 @@ def trial_report(record, download):
     nct = record["study_id"]
     if not nct or not re.fullmatch(r"NCT\d{8}", nct):
         raise ValueError("Для этой записи не подтверждён номер NCT")
-    fields = (
-        "NCTId,BriefTitle,OverallStatus,LastUpdatePostDate,BriefSummary,"
-        "EligibilityCriteria,Phase,Condition,OrgStudyId,SecondaryId"
-    )
-    url = f"https://clinicaltrials.gov/api/v2/studies/{nct}?" + urlencode(
-        {"fields": fields}
-    )
+    url = f"https://clinicaltrials.gov/api/v2/studies/{nct}"
     body, _ = download(url)
-    protocol = json.loads(body)["protocolSection"]
+    study = json.loads(body)
+    protocol = study["protocolSection"]
     ident = protocol["identificationModule"]
     if ident["nctId"] != nct:
         raise ValueError("Номер возвращённого протокола отличается от запроса")
@@ -74,7 +70,9 @@ def trial_report(record, download):
         sections.insert(
             0, ("Версия в индексе", day_label(record["published"]))
         )
-    return "Актуальная запись ClinicalTrials.gov", sections, record["links"]
+    sections.extend(outcome_sections(study))
+    links = [*record["links"], {"title": "Исходная запись API", "url": url}]
+    return "Актуальная запись ClinicalTrials.gov", sections, links
 
 
 def fda_report(record, download):
