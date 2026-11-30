@@ -10,6 +10,16 @@ from .adapters import (
     US_REGISTRATION,
     US_TRIALS,
 )
+from .publications import (
+    FEEDS,
+    MHLW_BASE,
+    MHLW_INDEX,
+    MHLW_NOTICES,
+    NMPA_BASE,
+    NMPA_INDEX,
+    NMPA_NEWS,
+    PMDA_LIST,
+)
 from .russia import GRLS, GRLS_URL, RKI, RKI_URL, RU_REGISTRATION, RU_TRIALS
 
 CT_URL = "https://clinicaltrials.gov/data-api/api"
@@ -50,17 +60,22 @@ SOURCES = {
         "JP",
         "registration",
         "PMDA",
-        "https://www.pmda.go.jp/english/review-services/reviews/"
-        "approved-information/drugs/0002.html",
-        None,
+        "https://www.pmda.go.jp/review-services/drug-reviews/"
+        "review-information/p-drugs/0010.html",
+        PMDA_LIST,
     ),
-    "mhlw": ("JP", "registration", "MHLW", "https://www.mhlw.go.jp/", None),
+    "mhlw": (
+        "JP",
+        "registration",
+        "MHLW",
+        MHLW_BASE + MHLW_INDEX,
+        MHLW_NOTICES,
+    ),
     "cde-trial": (
         "CN",
         "trial",
         "CDE (исследования)",
-        "https://zwfw.nmpa.gov.cn/web/taskview/"
-        "11100000MB0341032Y100207202900001",
+        "https://www.chinadrugtrials.org.cn/",
         None,
     ),
     "chictr": ("CN", "trial", "ChiCTR", "https://www.chictr.org.cn/", None),
@@ -75,8 +90,8 @@ SOURCES = {
         "CN",
         "registration",
         "NMPA",
-        "https://datasearch.nmpa.gov.cn/datasearch/search-help.html",
-        None,
+        NMPA_BASE + NMPA_INDEX,
+        NMPA_NEWS,
     ),
 }
 
@@ -102,6 +117,11 @@ def source_overview(db):
                ORDER BY r.id DESC LIMIT 1""",
             (country, kind, adapter, "import:" + code, name),
         ).fetchone()
+        indexed = db.execute(
+            "SELECT count(*) FROM heads WHERE country=? AND kind=? "
+            "AND source=?",
+            (country, kind, name),
+        ).fetchone()[0]
         items.append(
             dict(
                 code=code,
@@ -109,9 +129,16 @@ def source_overview(db):
                 kind=kind,
                 name=name,
                 url=url,
-                mode=("registry" if code in ("rki", "grls") else "api")
-                if adapter
-                else "import",
+                indexed=indexed,
+                mode=(
+                    "registry"
+                    if code in ("rki", "grls")
+                    else "publication"
+                    if adapter in FEEDS
+                    else "api"
+                    if adapter
+                    else "import"
+                ),
                 latest=dict(latest) if latest else None,
             )
         )

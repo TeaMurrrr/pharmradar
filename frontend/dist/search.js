@@ -370,10 +370,14 @@ async function showSources() {
       link.href = source.url;
       const title = el("h3");
       title.append(link);
-      const mode = source.mode === "registry" ? "Реестр Минздрава" : source.mode === "api" ? "API" : "Импорт выгрузки";
+      const modes = {registry:"Реестр Минздрава", api:"API",
+        publication:"Публикации и файлы", import:"Импорт выгрузки"};
+      const mode = modes[source.mode];
       const latest = source.latest;
-      const status = latest ? states[latest.status] : "Нет отмеченных загрузок";
+      const status = latest ? states[latest.status] :
+        source.mode === "import" ? "Ожидается импорт" : "Ещё не проверялся";
       panel.append(title, el("p", [labels[source.country], mode, status,
+        Number.isInteger(source.indexed) && "Записей в каталоге: " + source.indexed,
         latest && displayScope(latest.scope), latest && latest.note].filter(Boolean).join(" · ")));
     }
   } catch {

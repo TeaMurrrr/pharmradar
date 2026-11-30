@@ -8,6 +8,7 @@ from pharmradar.blocks.monitoring.adapters import (
     CT_SOURCE,
     crl_event_key,
 )
+from pharmradar.blocks.monitoring.publications import PMDA
 from pharmradar.blocks.monitoring.russia import GRLS, GUID, RKI
 
 SCHEMA = """
@@ -23,6 +24,7 @@ FDA_NOTICE = (
     "https://www.fda.gov/drugs/cancer-approvals/"
     "fda-approves-darolutamide-metastatic-castration-sensitive-prostate-cancer"
 )
+MSD_BELZUTIFAN = "https://www.msd.co.jp/news/product-news-20250624-2/"
 
 
 def event_identity(country, kind, data):
@@ -57,6 +59,16 @@ def event_identity(country, kind, data):
         and data["published"]
     ):
         source = CT_SOURCE
+    elif (
+        country == "JP"
+        and kind == "registration"
+        and source == "MSD Japan"
+        and key == "belzutifan-20250624"
+        and data["published"] == "2025-06-24"
+        and any(link["url"] == MSD_BELZUTIFAN for link in data["links"])
+    ):
+        # Одобрение Welireg с теми же показаниями есть в строке 81 PMDA.
+        source, key = PMDA, "jp-approval/2025-06-24/81"
     elif country == "US" and kind == "registration":
         if source == CRL_SOURCE:
             key = crl_event_key(data)

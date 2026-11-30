@@ -17,7 +17,7 @@ from .adapters import CRL_SOURCE, US_TRIALS
 from .records import MAX_CARD_NAME, encode_metadata, index_terms, record_data
 from .sources import ADAPTER_COUNTRIES
 
-CURRENT_VERSION = 6
+CURRENT_VERSION = 7
 
 
 def create_tables(db, schema):
@@ -204,8 +204,11 @@ def prepare_schema(db, schema):
             create_tables(db, EVENT_SCHEMA)
             for row in db.execute(
                 """SELECT id,country,kind,metadata FROM versions
-                   WHERE ? < 4 OR (? < 5 AND source=?) OR kind='trial'""",
-                (version, version, CRL_SOURCE),
+                   WHERE ? < 4 OR (? < 5 AND source=?)
+                   OR (? < 6 AND kind='trial')
+                   OR (source='MSD Japan' AND source_key='belzutifan-20250624')
+                """,
+                (version, version, CRL_SOURCE, version),
             ):
                 index_event(
                     db,

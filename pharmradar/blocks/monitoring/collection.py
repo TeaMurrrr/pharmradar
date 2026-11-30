@@ -8,7 +8,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
-from . import russia
+from . import publications, russia
 from .adapters import (
     ADAPTERS,
     CT_TRIAL_COUNTRIES,
@@ -126,7 +126,9 @@ def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
                 adapter, start, until, cursor, trial_size=trial_size
             )
             body, code = downloader(url)
-            page, next_cursor = decode_page(adapter, body, code, cursor)
+            page, next_cursor = decode_page(
+                adapter, body, code, cursor, start=start, until=until
+            )
             # Если изменилась структура ответа, следующий запуск
             # должен снова получить проблемную страницу с тем же курсором.
             records = [record_data(r) for r in parse(page, start, until)]
@@ -170,14 +172,18 @@ def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
             run = db.execute(
                 "SELECT * FROM runs WHERE id=?", (rid,)
             ).fetchone()
-            if run["status"] == "complete":
+            if run["status"] in ("complete", "partial"):
                 return rid
             for entry in db.execute(
                 "SELECT seq,metadata FROM staged WHERE run_id=? "
                 "ORDER BY seq,position",
                 (rid,),
             ):
-                observe(db, run, entry["seq"], json.loads(entry["metadata"]))
+                record = json.loads(entry["metadata"])
+                if adapter == publications.MHLW_NOTICES:
+                    record = publications.match_mhlw(db, record)
+                if record is not None:
+                    observe(db, run, entry["seq"], record)
             db.execute("DELETE FROM staged WHERE run_id=?", (rid,))
             note = (
                 "Обновления протоколов с центром в выбранной стране, "
@@ -195,10 +201,15 @@ def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
                 )
             if adapter == US_CRL:
                 note = "Публичные письма FDA по дате подписания."
+            status = "complete"
+            if adapter in publications.NOTES:
+                # Проверена публикационная выборка. Полный национальный
+                # реестр содержит и решения, которых в этих списках нет.
+                note = publications.NOTES[adapter]
+                status = "partial"
             db.execute(
-                "UPDATE runs SET status='complete',note=?,finished=? "
-                "WHERE id=?",
-                (note, now(), rid),
+                "UPDATE runs SET status=?,note=?,finished=? WHERE id=?",
+                (status, note, now(), rid),
             )
         return rid
     except (

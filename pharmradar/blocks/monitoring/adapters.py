@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from urllib.parse import quote, urlencode
 
-from . import russia
+from . import publications, russia
 from .records import day
 
 US_TRIALS = "ctgov-v2.1"
@@ -31,6 +31,7 @@ ADAPTERS = {
     US_CRL: "registration",
     russia.RU_TRIALS: "trial",
     russia.RU_REGISTRATION: "registration",
+    **dict.fromkeys(publications.FEEDS, "registration"),
 }
 
 PAGE_SIZE = 50
@@ -40,6 +41,8 @@ TRIAL_PAGE_SIZE = 1000
 
 def request_url(adapter, start, until, cursor, *, trial_size=TRIAL_PAGE_SIZE):
     """Построить запрос к реестру для полуоткрытого окна [start, until)."""
+    if adapter in publications.FEEDS:
+        return publications.request_url(adapter, cursor)
     # Оба реестра принимают включительную правую границу. Вычитание
     # суток позволяет стыковать соседние окна без повторения даты.
     if adapter == russia.RU_TRIALS:
@@ -250,10 +253,12 @@ def fda_records(page, start, until):
             )
 
 
-def decode_page(adapter, body, status, cursor):
+def decode_page(adapter, body, status, cursor, *, start="", until=""):
     """Вернуть страницу и указатель продолжения в формате её источника."""
     # ClinicalTrials.gov выдаёт непрозрачный pageToken, openFDA ждёт
     # смещение на число уже прочитанных заявок. Сохраняем его как текст.
+    if adapter in publications.FEEDS:
+        return publications.decode_page(adapter, body, cursor, start, until)
     if adapter == russia.RU_TRIALS:
         return russia.decode_rki(body, cursor)
     if adapter == russia.RU_REGISTRATION:
@@ -341,4 +346,5 @@ PARSERS = {
     US_CRL: crl_records,
     russia.RU_TRIALS: russia.rki_records,
     russia.RU_REGISTRATION: russia.grls_records,
+    **publications.PARSERS,
 }

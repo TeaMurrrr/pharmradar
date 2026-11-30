@@ -4,11 +4,26 @@ import json
 import tempfile
 import unittest
 from contextlib import closing
+from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from pharmradar.blocks.monitoring.adapters import US_CRL
 from pharmradar.blocks.monitoring.catalog import report_locator, search
 from pharmradar.blocks.monitoring.collection import sync
+from pharmradar.blocks.monitoring.periods import load_period
+from pharmradar.blocks.monitoring.publications import (
+    MHLW_BASE,
+    MHLW_INDEX,
+    MHLW_NOTICES,
+    NMPA_BASE,
+    NMPA_NEWS,
+    PMDA_BASE,
+    PMDA_INDEX,
+    PMDA_LIST,
+    PMDA_PATH,
+)
 from pharmradar.blocks.monitoring.repository import import_bundle, initialize
 from pharmradar.blocks.monitoring.sources import SOURCES, source_overview
 from pharmradar.blocks.workbench.reports import load_report
@@ -66,6 +81,113 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(latest["nmpa"]["status"], "partial")
         self.assertIsNone(latest["cde-registration"])
         self.assertIsNone(latest["pmda"])
+
+    def test_japanese_notices_confirm_one_dated_approval(self):
+        from openpyxl import Workbook
+
+        book = Workbook()
+        sheet = book.active
+        sheet.append(["分野", "承認日", "No.", "名", "区分", "成分", "用途"])
+        sheet.append(["", "R7.6.24", 81, "商品A", "承認", "成分A", ""])
+        sheet.append(["", "R7.6.25", 82, "商品B", "承認", "成分B", ""])
+        workbook = BytesIO()
+        book.save(workbook)
+        book.close()
+        year = PMDA_PATH + "0039.html"
+        notice = "/hourei/doc/tsuchi/T250624I0001.pdf"
+        pages = {
+            PMDA_BASE + PMDA_INDEX: f'<a href="{year}">2025年度</a>'.encode(),
+            PMDA_BASE + year: b'<a href="/files/123.xlsx">XLSX</a>',
+            PMDA_BASE + "/files/123.xlsx": workbook.getvalue(),
+            MHLW_BASE + MHLW_INDEX: (
+                f'<h1>新着の通知</h1><a href="{notice}">'
+                "新医薬品として承認された医薬品について</a>"
+            ).encode(),
+            MHLW_BASE + notice: b"PDF",
+        }
+        visited = []
+
+        def collect(db, adapter, start, until):
+            return sync(db, adapter, start, until, downloader=download)
+
+        def download(url):
+            visited.append(url)
+            return pages[url], 200
+
+        with self.db:
+            import_bundle(self.db, DEMO_INDEX.read_bytes(), "demo.json")
+        extracted = (
+            "令 和 7 年 6 月 24 日\n新医薬品として承認された医薬品について\n"
+            "承認番号 販売名\n1 30700AMX00001000  商品A  法人A  承認  1\n"
+        ).encode()
+        with patch(
+            "pharmradar.blocks.monitoring.publications.subprocess.run",
+            return_value=SimpleNamespace(stdout=extracted),
+        ):
+            args = self.db, "24/06/2025", "24/06/2025", "registration"
+            result = load_period(*args, country="JP", collector=collect)
+            repeated = load_period(*args, country="JP", collector=collect)
+        self.assertEqual(visited, list(pages))
+        self.assertEqual(result["records"], 2)
+        self.assertEqual(repeated["runs"], [])
+        self.assertFalse(result["errors"])
+        hits = search(self.db, q="商品A")
+        self.assertEqual(hits["total"], 1)
+        self.assertEqual(
+            {r["source"] for r in hits["items"][0]["confirmations"]},
+            {"MSD Japan", "MHLW", "PMDA"},
+        )
+        self.assertEqual(search(self.db, q="商品B")["total"], 0)
+        indexed = {
+            x["code"]: (x["indexed"], x["latest"]["status"])
+            for x in source_overview(self.db)
+            if x["code"] in ("pmda", "mhlw")
+        }
+        expected = {"pmda": (1, "partial"), "mhlw": (1, "partial")}
+        self.assertEqual(indexed, expected)
+        self.assertEqual(
+            [
+                r["adapter"]
+                for r in self.db.execute(
+                    "SELECT adapter FROM runs "
+                    "WHERE adapter IN (?,?) ORDER BY id",
+                    (PMDA_LIST, MHLW_NOTICES),
+                )
+            ],
+            [PMDA_LIST, MHLW_NOTICES],
+        )
+
+    def test_nmpa_filters_release_dates_across_every_list_page(self):
+        def article(day, name, number):
+            return (
+                f'<div class="list-text"><h3 class="list-tit">'
+                f'<a href="{day[:7]}/{day[8:]}/c_{number}.htm">{name}</a>'
+                f'</h3><p class="list-date">{day}</p></div>'
+            )
+
+        pages = {
+            NMPA_BASE + "/drugs.html": (
+                article("2025-06-10", "Old Approved by China NMPA", 1)
+                + article("2025-06-12", "Later Approved by China NMPA", 3)
+                + '<a href="drugs_2.html">2</a>'
+            ).encode(),
+            NMPA_BASE + "/drugs_2.html": (
+                article("2025-06-11", "Target Approved by China NMPA", 2)
+                + article("2025-06-11", "A procedure for registrations", 4)
+            ).encode(),
+        }
+        rid = sync(
+            self.db,
+            NMPA_NEWS,
+            "2025-06-11",
+            "2025-06-12",
+            downloader=lambda url: (pages[url], 200),
+        )
+        result = search(self.db, country="CN")
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["items"][0]["molecule"], "Target")
+        self.assertIsNone(result["items"][0]["event_date"])
+        self.assertEqual(result["items"][0]["run"], rid)
 
     def test_crl_numeric_application_and_deferred_document(self):
         letter = dict(

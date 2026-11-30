@@ -27,7 +27,7 @@ from .blocks.monitoring.collection import sync
 from .blocks.monitoring.periods import exclusive_end
 from .blocks.monitoring.repository import import_bundle, initialize
 from .blocks.monitoring.russia import RU_REGISTRATION, RU_TRIALS
-from .blocks.monitoring.sources import CT_SOURCES
+from .blocks.monitoring.sources import CT_SOURCES, SOURCES
 from .blocks.workbench.console import coverage_text, search_text
 from .blocks.workbench.web import serve
 from .database import DEFAULT_DB, connect
@@ -38,6 +38,9 @@ SYNC_SOURCES = {
     "crl": US_CRL,
     "rki": RU_TRIALS,
     "grls": RU_REGISTRATION,
+    "pmda": SOURCES["pmda"][-1],
+    "mhlw": SOURCES["mhlw"][-1],
+    "nmpa": SOURCES["nmpa"][-1],
 }
 
 
@@ -56,6 +59,11 @@ def _parse_args():
     )
     server = sub.add_parser("serve", help="открыть локальный поиск")
     server.add_argument("--port", type=int, default=8765)
+    server.add_argument(
+        "--no-auto-refresh",
+        action="store_true",
+        help="запустить сервер без фонового обновления каталога",
+    )
     imp = sub.add_parser(
         "import", help="импортировать проверенный локальный JSON"
     )
@@ -143,7 +151,7 @@ def main():
             print(args.db)
             return 0
         if args.command == "serve":
-            serve(args.db, args.port)
+            serve(args.db, args.port, auto_refresh=not args.no_auto_refresh)
             return 0
         if args.command in (
             "cards",

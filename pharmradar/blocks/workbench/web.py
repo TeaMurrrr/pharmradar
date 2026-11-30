@@ -1,12 +1,13 @@
-"""Локальный поиск и явная догрузка периода из рабочего места."""
+"""Локальный поиск, догрузка периода и фоновое обновление каталога."""
 
 import json
 import re
 import sqlite3
+import sys
 from contextlib import closing
 from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Lock
+from threading import Event, Lock, Thread
 from urllib.parse import parse_qs, urlsplit
 
 from pharmradar.blocks.identity.aliases import (
@@ -25,7 +26,7 @@ from pharmradar.blocks.monitoring.catalog import (
     report_locator,
     search,
 )
-from pharmradar.blocks.monitoring.periods import load_period
+from pharmradar.blocks.monitoring.periods import load_period, refresh_catalog
 from pharmradar.blocks.monitoring.repository import import_bundle
 from pharmradar.blocks.monitoring.sources import source_overview
 from pharmradar.database import ROOT, connect
@@ -33,6 +34,7 @@ from pharmradar.database import ROOT, connect
 from .reports import load_report, summarize_report
 
 STATIC = ROOT / "frontend" / "dist"
+REFRESH_INTERVAL = 24 * 60 * 60
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -320,8 +322,28 @@ class Handler(BaseHTTPRequestHandler):
             self.json({"error": "Локальная база недоступна"}, 503)
 
 
-def serve(db_path, port):
-    """Слушать указанный порт только на локальной машине."""
+def refresh_in_background(db_path, period_lock, stopped):
+    """Обновить каталог при запуске и повторять сбор раз в сутки."""
+    while not stopped.is_set():
+        with period_lock:
+            if stopped.is_set():
+                return
+            try:
+                with closing(connect(db_path)) as db:
+                    result = refresh_catalog(db)
+                print(
+                    f"Обновление каталога · срезов {len(result['runs'])} · "
+                    f"записей {result['records']} · "
+                    f"ошибок {len(result['errors'])}",
+                    flush=True,
+                )
+            except sqlite3.Error as error:
+                print(f"Обновление каталога · {error}", file=sys.stderr)
+        stopped.wait(REFRESH_INTERVAL)
+
+
+def serve(db_path, port, *, auto_refresh=True):
+    """Открыть локальный каталог и при необходимости включить фоновый сбор."""
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
         server.db_path = db_path
         server.period_lock = Lock()
@@ -329,4 +351,14 @@ def serve(db_path, port):
             f"Фармрадар · http://127.0.0.1:{server.server_port}/ · {db_path}",
             flush=True,
         )
-        server.serve_forever()
+        stopped = Event()
+        if auto_refresh:
+            Thread(
+                target=refresh_in_background,
+                args=(db_path, server.period_lock, stopped),
+                daemon=True,
+            ).start()
+        try:
+            server.serve_forever()
+        finally:
+            stopped.set()

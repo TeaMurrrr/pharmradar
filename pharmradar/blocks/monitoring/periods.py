@@ -1,6 +1,6 @@
 """Выбор непокрытых интервалов для догрузки пользовательского периода."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from http.client import HTTPException
 
 from .adapters import ADAPTERS
@@ -8,6 +8,14 @@ from .catalog import observation_count
 from .collection import sync
 from .records import COUNTRIES, day
 from .sources import ADAPTER_COUNTRIES
+
+CATALOG_START = date(2020, 1, 1)
+
+
+def refresh_catalog(db):
+    """Проверить все подключённые потоки от начала каталога до сегодня."""
+    today = datetime.now(timezone.utc).date().isoformat()
+    return load_period(db, CATALOG_START.isoformat(), today)
 
 
 def exclusive_end(last_day):
@@ -21,12 +29,13 @@ def exclusive_end(last_day):
 def missing_windows(db, adapter, start, until):
     """Вычесть завершённые окна того же адаптера из интервала ISO.
 
-    Срез с нулём записей покрывает проверенные дни. Прерванные и ручные
-    выборки не доказывают полноту автоматической проверки этих дат.
+    Срез с нулём записей покрывает проверенные дни. Для выборочного
+    адаптера учитывается его собственная лента, а ручные импорты
+    используют отдельный код и не закрывают окно адаптера.
     """
     rows = db.execute(
         """SELECT scope, max(date(started)) AS checked_day FROM runs
-           WHERE adapter=? AND status='complete'
+           WHERE adapter=? AND status IN ('complete','partial')
            GROUP BY scope ORDER BY scope""",
         (adapter,),
     )

@@ -3,11 +3,14 @@
 import json
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
-from unittest.mock import Mock
+from threading import Lock
+from unittest.mock import Mock, patch
 
 from pharmradar import collect, store, web
 from pharmradar.blocks.monitoring.adapters import (
+    ADAPTERS,
     CN_CT_TRIALS,
     JP_CT_TRIALS,
     US_CRL,
@@ -20,10 +23,11 @@ from pharmradar.blocks.monitoring.periods import (
     exclusive_end,
     load_period,
     missing_windows,
+    refresh_catalog,
 )
 from pharmradar.blocks.monitoring.repository import initialize
 from pharmradar.blocks.workbench.console import coverage_text
-from pharmradar.blocks.workbench.web import Handler
+from pharmradar.blocks.workbench.web import Handler, refresh_in_background
 from pharmradar.database import connect
 
 
@@ -57,6 +61,47 @@ class PeriodTests(unittest.TestCase):
         self.assertEqual(exclusive_end("31/12/2025"), "2026-01-01")
         with self.assertRaises(ValueError):
             exclusive_end("29/02/2025")
+
+    def test_automatic_refresh_uses_all_sources_and_repeats(self):
+        with (
+            patch("pharmradar.blocks.monitoring.periods.datetime") as clock,
+            patch(
+                "pharmradar.blocks.monitoring.periods.missing_windows",
+                return_value=[],
+            ) as windows,
+        ):
+            clock.now.return_value.date.return_value = date(2026, 11, 30)
+            refresh_catalog(self.db)
+            self.assertEqual(
+                [call.args for call in windows.call_args_list],
+                [
+                    (self.db, adapter, "2020-01-01", "2026-12-01")
+                    for adapter in ADAPTERS
+                ],
+            )
+
+        stopped = Mock()
+        stopped.is_set.side_effect = [False, False, False, False, True]
+        period_lock = Lock()
+
+        def refresh(db):
+            self.assertTrue(period_lock.locked())
+            self.assertEqual(
+                db.execute("PRAGMA foreign_keys").fetchone()[0], 1
+            )
+            return {"records": 0, "runs": [], "errors": []}
+
+        with (
+            patch(
+                "pharmradar.blocks.workbench.web.refresh_catalog",
+                side_effect=refresh,
+            ) as update,
+            patch("pharmradar.blocks.workbench.web.print", create=True),
+        ):
+            refresh_in_background(self.path, period_lock, stopped)
+        self.assertEqual(update.call_count, 2)
+        self.assertEqual(stopped.wait.call_count, 2)
+        stopped.wait.assert_called_with(86_400)
 
     def test_fetch_only_missing_days_per_source(self):
         def collect_empty(db, adapter, start, until):
@@ -222,8 +267,6 @@ class PeriodTests(unittest.TestCase):
                 on=posted,
             )
             self.assertEqual(hits["total"], 1)
-        with self.assertRaisesRegex(ValueError, "импорт"):
-            load_period(self.db, posted, posted, "registration", country="JP")
 
     def test_existing_python_imports_reach_new_packages(self):
         self.assertIs(store.search, search)
