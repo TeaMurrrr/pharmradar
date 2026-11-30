@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from urllib.parse import quote, urlencode
 
-from . import publications, purplebook, russia
+from . import mhlw_archive, publications, purplebook, russia
 from .records import day
 
 US_TRIALS = "ctgov-v2.1"
@@ -33,6 +33,7 @@ ADAPTERS = {
     russia.RU_TRIALS: "trial",
     russia.RU_REGISTRATION: "registration",
     **dict.fromkeys(publications.FEEDS, "registration"),
+    mhlw_archive.ADAPTER: "registration",
 }
 
 PAGE_SIZE = 50
@@ -44,6 +45,8 @@ def request_url(adapter, start, until, cursor, *, trial_size=TRIAL_PAGE_SIZE):
     """Построить запрос к реестру для полуоткрытого окна [start, until)."""
     if adapter == purplebook.ADAPTER:
         return purplebook.request_url(cursor)
+    if adapter == mhlw_archive.ADAPTER:
+        return mhlw_archive.request_url(cursor)
     if adapter in publications.FEEDS:
         return publications.request_url(adapter, cursor)
     # Оба реестра принимают включительную правую границу. Вычитание
@@ -262,6 +265,8 @@ def decode_page(adapter, body, status, cursor, *, start="", until=""):
     # смещение на число уже прочитанных заявок. Сохраняем его как текст.
     if adapter == purplebook.ADAPTER:
         return purplebook.decode_page(body, cursor, start, until)
+    if adapter == mhlw_archive.ADAPTER:
+        return mhlw_archive.decode_page(body, cursor, start, until)
     if adapter in publications.FEEDS:
         return publications.decode_page(adapter, body, cursor, start, until)
     if adapter == russia.RU_TRIALS:
@@ -353,4 +358,5 @@ PARSERS = {
     russia.RU_TRIALS: russia.rki_records,
     russia.RU_REGISTRATION: russia.grls_records,
     **publications.PARSERS,
+    mhlw_archive.ADAPTER: mhlw_archive.records,
 }

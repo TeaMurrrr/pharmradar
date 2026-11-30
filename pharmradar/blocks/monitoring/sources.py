@@ -1,6 +1,6 @@
 """Паспорта источников событий и способы пополнения локального индекса."""
 
-from . import purplebook
+from . import mhlw_archive, purplebook
 from .adapters import (
     CN_CT_TRIALS,
     CRL_SOURCE,
@@ -98,6 +98,7 @@ SOURCES = {
 
 
 ADAPTER_COUNTRIES = {a: c for c, _, _, _, a in SOURCES.values() if a}
+ADAPTER_COUNTRIES[mhlw_archive.ADAPTER] = SOURCES["mhlw"][0]
 
 
 def source_overview(db):
@@ -109,14 +110,21 @@ def source_overview(db):
                       CASE WHEN adapter='manual-v1' THEN 'partial'
                            ELSE status END AS status, note,finished
                FROM runs r WHERE country=? AND kind=? AND (
-                    adapter IN (?, ?) OR (
+                    adapter IN (?, ?, ?) OR (
                     adapter='manual-v1' AND status IN ('complete','partial')
                     AND EXISTS (
                         SELECT 1 FROM observations o
                         JOIN versions v ON v.id=o.version_id
                         WHERE o.run_id=r.id AND v.source=?)))
                ORDER BY r.id DESC LIMIT 1""",
-            (country, kind, adapter, "import:" + code, name),
+            (
+                country,
+                kind,
+                adapter,
+                "import:" + code,
+                mhlw_archive.ADAPTER if code == "mhlw" else None,
+                name,
+            ),
         ).fetchone()
         indexed = db.execute(
             "SELECT count(*) FROM heads WHERE country=? AND kind=? "

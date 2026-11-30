@@ -3,7 +3,7 @@
 from datetime import date, datetime, timedelta, timezone
 from http.client import HTTPException
 
-from . import purplebook
+from . import mhlw_archive, purplebook
 from .adapters import ADAPTERS
 from .catalog import observation_count
 from .collection import sync
@@ -11,6 +11,8 @@ from .records import COUNTRIES, day
 from .sources import ADAPTER_COUNTRIES
 
 CATALOG_START = date(2020, 1, 1)
+# Ежемесячные выпуски могут содержать документы предыдущих месяцев.
+LOOKBACK_DAYS = {purplebook.ADAPTER: 62, mhlw_archive.ADAPTER: 90}
 
 
 def refresh_catalog(db):
@@ -46,8 +48,10 @@ def missing_windows(db, adapter, start, until):
         # В день начала среза ещё могут появиться записи. Даже если при
         # сборе указали будущий конец, окончательно покрыты прошедшие дни.
         checked = row["checked_day"]
-        if checked and adapter == purplebook.ADAPTER:
-            checked = purplebook.settled_before(checked)
+        if checked and adapter in LOOKBACK_DAYS:
+            checked = (
+                day(checked) - timedelta(days=LOOKBACK_DAYS[adapter])
+            ).isoformat()
         right = min(right, checked) if checked else left
         if left >= right or right <= cursor:
             continue

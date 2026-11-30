@@ -238,8 +238,3 @@ def match_drugsfda(db, record):
     if len(matches) == 1:
         record["event_ref"] = dict(source="Drugs@FDA", key=matches[0][0])
     return record
-
-
-def settled_before(checked_day):
-    """Оставить два последних месяца открытыми до следующего выпуска."""
-    return (day(checked_day) - timedelta(days=62)).isoformat()

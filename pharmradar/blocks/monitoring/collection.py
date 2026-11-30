@@ -8,7 +8,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
-from . import publications, purplebook, russia
+from . import mhlw_archive, publications, purplebook, russia
 from .adapters import (
     ADAPTERS,
     CT_TRIAL_COUNTRIES,
@@ -186,7 +186,10 @@ def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
                 (rid,),
             ):
                 record = json.loads(entry["metadata"])
-                if adapter == publications.MHLW_NOTICES:
+                if adapter in (
+                    publications.MHLW_NOTICES,
+                    mhlw_archive.ADAPTER,
+                ):
                     record = publications.match_mhlw(db, record)
                 if adapter == purplebook.ADAPTER:
                     record = purplebook.match_drugsfda(db, record)
@@ -217,6 +220,8 @@ def sync(db, adapter, start, until, downloader=fetch, *, restart=False):
                 status = "partial"
             if adapter == purplebook.ADAPTER:
                 note, status = purplebook.NOTE, "partial"
+            if adapter == mhlw_archive.ADAPTER:
+                note, status = mhlw_archive.NOTE, "partial"
             db.execute(
                 "UPDATE runs SET status=?,note=?,finished=? WHERE id=?",
                 (status, note, now(), rid),

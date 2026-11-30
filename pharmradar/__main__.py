@@ -24,6 +24,7 @@ from .blocks.monitoring.catalog import (
     search,
 )
 from .blocks.monitoring.collection import sync
+from .blocks.monitoring.mhlw_archive import ADAPTER as MHLW_ARCHIVE
 from .blocks.monitoring.periods import exclusive_end
 from .blocks.monitoring.repository import import_bundle, initialize
 from .blocks.monitoring.russia import RU_REGISTRATION, RU_TRIALS
@@ -41,6 +42,7 @@ SYNC_SOURCES = {
     "grls": RU_REGISTRATION,
     "pmda": SOURCES["pmda"][-1],
     "mhlw": SOURCES["mhlw"][-1],
+    "mhlw-archive": MHLW_ARCHIVE,
     "nmpa": SOURCES["nmpa"][-1],
 }
 

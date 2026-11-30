@@ -12,6 +12,10 @@ from unittest.mock import patch
 from pharmradar.blocks.monitoring.adapters import US_CRL
 from pharmradar.blocks.monitoring.catalog import report_locator, search
 from pharmradar.blocks.monitoring.collection import sync
+from pharmradar.blocks.monitoring.mhlw_archive import ADAPTER as MHLW_ARCHIVE
+from pharmradar.blocks.monitoring.mhlw_archive import (
+    request_url as mhlw_archive_url,
+)
 from pharmradar.blocks.monitoring.periods import load_period, missing_windows
 from pharmradar.blocks.monitoring.publications import (
     MHLW_BASE,
@@ -106,6 +110,26 @@ class SourceTests(unittest.TestCase):
                 "新医薬品として承認された医薬品について</a>"
             ).encode(),
             MHLW_BASE + notice: b"PDF",
+            mhlw_archive_url(None): (
+                '<title>結果一覧</title><table><tr><td class="kenmei_td">'
+                '<a href="t_doc_keyword?dataId=00tc0001">'
+                "・新医薬品として承認された医薬品について</a></td>"
+                '<td class="date_td">◆令和07年06月25日</td></tr></table>'
+                '<a onclick="next()">次の20件</a>'
+            ).encode(),
+            mhlw_archive_url("[1]"): (
+                '<title>結果一覧</title><table><tr><td class="kenmei_td">'
+                '<a href="t_doc_keyword?dataId=00tc9210">'
+                "・新医薬品として承認された医薬品について</a></td>"
+                '<td class="date_td">◆令和07年06月24日</td></tr></table>'
+            ).encode(),
+            mhlw_archive_url('["00tc9210"]'): (
+                "<title>新医薬品として承認された医薬品について"
+                "(◆令和07年06月24日事務連絡)</title>"
+                "<table><tr><td>1</td><td>30700AMX00001000</td><td>商品A</td>"
+                "<td>法人A</td><td></td><td></td><td></td><td>承認</td>"
+                "</tr></table>"
+            ).encode(),
         }
         visited = []
 
@@ -130,7 +154,7 @@ class SourceTests(unittest.TestCase):
             result = load_period(*args, country="JP", collector=collect)
             repeated = load_period(*args, country="JP", collector=collect)
         self.assertEqual(visited, list(pages))
-        self.assertEqual(result["records"], 2)
+        self.assertEqual(result["records"], 3)
         self.assertEqual(repeated["runs"], [])
         self.assertFalse(result["errors"])
         hits = search(self.db, q="商品A")
@@ -145,18 +169,30 @@ class SourceTests(unittest.TestCase):
             for x in source_overview(self.db)
             if x["code"] in ("pmda", "mhlw")
         }
-        expected = {"pmda": (1, "partial"), "mhlw": (1, "partial")}
+        expected = {"pmda": (1, "partial"), "mhlw": (2, "partial")}
         self.assertEqual(indexed, expected)
         self.assertEqual(
             [
                 r["adapter"]
                 for r in self.db.execute(
                     "SELECT adapter FROM runs "
-                    "WHERE adapter IN (?,?) ORDER BY id",
-                    (PMDA_LIST, MHLW_NOTICES),
+                    "WHERE adapter IN (?,?,?) ORDER BY id",
+                    (PMDA_LIST, MHLW_NOTICES, MHLW_ARCHIVE),
                 )
             ],
-            [PMDA_LIST, MHLW_NOTICES],
+            [PMDA_LIST, MHLW_NOTICES, MHLW_ARCHIVE],
+        )
+        self.db.execute(
+            "UPDATE runs SET started=? WHERE adapter=?",
+            ("2025-07-01T00:00:00+00:00", MHLW_ARCHIVE),
+        )
+        self.assertEqual(
+            list(
+                missing_windows(
+                    self.db, MHLW_ARCHIVE, "2025-06-24", "2025-06-25"
+                )
+            ),
+            [("2025-06-24", "2025-06-25")],
         )
 
     def test_nmpa_filters_release_dates_across_every_list_page(self):

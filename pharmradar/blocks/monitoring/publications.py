@@ -349,19 +349,24 @@ def mhlw_records(page, start, until):
     if not rows:
         raise ValueError("В уведомлении MHLW нет распознанных строк")
     for number, brand, action in rows:
-        yield dict(
-            key=f"mhlw/{identifier}/{number}/{action}",
-            source=MHLW,
-            molecule=brand.strip(),
-            published=published,
-            subtitle=number,
-            type_label=(
-                "Уведомление об одобрении · MHLW"
-                if action == "承認"
-                else "Уведомление об изменении регистрации · MHLW"
-            ),
-            links=[dict(title="Уведомление MHLW", url=url)],
-        )
+        yield mhlw_record(identifier, number, brand, action, published, url)
+
+
+def mhlw_record(identifier, number, brand, action, published, url):
+    """Представить утверждённое изменение для сверки с таблицей PMDA."""
+    return dict(
+        key=f"mhlw/{identifier}/{number}/{action}",
+        source=MHLW,
+        molecule=brand.strip(),
+        published=published,
+        subtitle=number,
+        type_label=(
+            "Уведомление об одобрении · MHLW"
+            if action == "承認"
+            else "Уведомление об изменении регистрации · MHLW"
+        ),
+        links=[dict(title="Уведомление MHLW", url=url)],
+    )
 
 
 def match_mhlw(db, record):
