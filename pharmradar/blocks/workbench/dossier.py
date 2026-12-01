@@ -2,7 +2,7 @@
 
 from http.client import HTTPException
 
-from pharmradar.blocks.identity.cards import get_card
+from pharmradar.blocks.identity.cards import get_card, list_cards
 from pharmradar.blocks.monitoring.catalog import report_locator, search
 from pharmradar.blocks.monitoring.records import day
 
@@ -38,23 +38,51 @@ def dossier_sources(db, card_id, since="", through="", offset=0):
     }
 
 
-def dossier_inputs(db, card_id, since, through):
+def dossier_inputs(db, card_id, since, through, *, disease_query=""):
     """Зафиксировать события и реквизиты до загрузки материалов источников."""
     if not since or not through:
         raise ValueError("Для досье задайте обе границы периода")
     card = get_card(db, card_id)
     if card is None:
         raise ValueError("Карточка не найдена")
-    events = []
-    offset = 0
-    while True:
-        page = search(
-            db, card=card_id, since=since, through=through, offset=offset
-        )
-        events.extend(page["items"])
-        offset += len(page["items"])
-        if offset >= page["total"]:
-            break
+    scope_cards = [card]
+    if disease_query:
+        if card["kind"] != "disease" or not disease_query.strip():
+            raise ValueError("Общий запрос применим к заболеванию")
+        scope_cards = []
+        offset = 0
+        while True:
+            batch = list_cards(
+                db, "disease", disease_query, limit=200, offset=offset
+            )
+            scope_cards.extend(batch)
+            if len(batch) < 200:
+                break
+            offset += len(batch)
+        if not scope_cards:
+            raise ValueError("Заболевания по запросу не найдены")
+        card = {**card, "name": disease_query.strip()}
+    # Один протокол может относиться к нескольким формам болезни.
+    # Его подтверждения загружаем один раз для общего досье.
+    unique_events = {}
+    for member in scope_cards:
+        offset = 0
+        while True:
+            page = search(
+                db,
+                card=member["id"],
+                since=since,
+                through=through,
+                offset=offset,
+            )
+            for event in page["items"]:
+                key = tuple(sorted(p["id"] for p in event["confirmations"]))
+                unique_events[key] = event
+            offset += len(page["items"])
+            if offset >= page["total"]:
+                break
+    events = list(unique_events.values())
+    scope_ids = {c["id"] for c in scope_cards}
     records = {}
     for event in events:
         for proof in event["confirmations"]:
@@ -65,10 +93,18 @@ def dossier_inputs(db, card_id, since, through):
             ):
                 records[proof["id"]] = {
                     "proof": proof,
+                    "diseases": sorted(
+                        {
+                            c["name"]
+                            for c in event["cards"]
+                            if c["id"] in scope_ids and c["kind"] == "disease"
+                        }
+                    ),
                     "locator": report_locator(db, proof["id"]),
                 }
     return {
         "records": list(records.values()),
+        "scope_cards": scope_cards,
         "card": card,
         "since": day(since).isoformat(),
         "through": day(through).isoformat(),
@@ -91,7 +127,11 @@ def build_dossier(inputs, loader):
     materials = []
     for record in inputs["records"]:
         proof = record["proof"]
-        material = {"proof": proof, "status": "available"}
+        material = {
+            "proof": proof,
+            "status": "available",
+            "diseases": record.get("diseases", []),
+        }
         try:
             if record["locator"] is None:
                 raise ValueError("Версия не найдена")
@@ -105,7 +145,11 @@ def build_dossier(inputs, loader):
                 elif title in ("Исследование", "Фаза", "Статус"):
                     index = 1
                 sections[index]["items"].append(
-                    {**field, "source_id": proof["id"]}
+                    {
+                        **field,
+                        "source_id": proof["id"],
+                        "diseases": material["diseases"],
+                    }
                 )
         except (OSError, HTTPException, ValueError, KeyError, TypeError):
             material["status"] = "unavailable"
@@ -124,6 +168,7 @@ def build_dossier(inputs, loader):
         section["gap"] = gap
     return {
         "card": inputs["card"],
+        "scope_cards": inputs.get("scope_cards", [inputs["card"]]),
         "since": inputs["since"],
         "through": inputs["through"],
         "status": "draft",

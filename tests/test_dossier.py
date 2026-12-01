@@ -72,3 +72,65 @@ class DossierTests(unittest.TestCase):
                 )
                 with self.assertRaises(ValueError):
                     dossier_inputs(db, card, "", "")
+
+    def test_general_disease_covers_all_pages_without_duplicate_materials(
+        self,
+    ):
+        from unittest.mock import Mock
+
+        from pharmradar.blocks.identity.cards import ensure_card
+        from pharmradar.blocks.workbench.dossier import (
+            build_dossier,
+            dossier_inputs,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "catalog.sqlite3"
+            initialize(path, demo=True)
+            with closing(connect(path)) as db:
+                disease = list_cards(db, "disease", "prostate cancer")[0]
+                version = db.execute(
+                    "SELECT c.version_id FROM event_cards c "
+                    "JOIN versions v ON v.id=c.version_id "
+                    "WHERE c.card_id=? AND v.display_date='2025-06-01'",
+                    (disease["id"],),
+                ).fetchone()[0]
+                # Больше одной страницы справочника и один общий протокол.
+                for i in range(202):
+                    card = ensure_card(
+                        db, "disease", f"Metastatic prostate cancer form {i}"
+                    )
+                    db.execute(
+                        "INSERT INTO event_cards VALUES(?,?,'condition')",
+                        (version, card),
+                    )
+                other = ensure_card(db, "disease", "Breast cancer")
+                db.execute(
+                    "INSERT INTO event_cards VALUES(?,?,'condition')",
+                    (version, other),
+                )
+                inputs = dossier_inputs(
+                    db,
+                    disease["id"],
+                    "01/06/2025",
+                    "01/06/2025",
+                    disease_query="рак предстательной железы",
+                )
+                self.assertEqual(len(inputs["scope_cards"]), 203)
+                self.assertEqual(len(inputs["events"]), 1)
+                self.assertEqual(len(inputs["records"]), 1)
+                self.assertNotIn(
+                    "Breast cancer", inputs["records"][0]["diseases"]
+                )
+                loader = Mock(
+                    return_value={
+                        "sections": [{"title": "Показания", "text": "Test"}],
+                        "links": [],
+                    }
+                )
+                draft = build_dossier(inputs, loader)
+                loader.assert_called_once()
+                self.assertEqual(draft["event_count"], 1)
+                self.assertEqual(
+                    len(draft["sections"][0]["items"][0]["diseases"]), 203
+                )

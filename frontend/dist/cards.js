@@ -152,7 +152,7 @@ function showDirectoryCard(card) {
   cardDetail.append(form, status);
 }
 
-function dossierDraft(card, period = () => dateRange(sinceInput.value, throughInput.value)) {
+function dossierDraft(card, period = () => dateRange(sinceInput.value, throughInput.value), diseaseQuery = "") {
   const panel = el("section");
   const button = el("button", "Составить досье", "primary");
   button.dataset.action = "dossier";
@@ -166,13 +166,20 @@ function dossierDraft(card, period = () => dateRange(sinceInput.value, throughIn
       const bounds = period();
       if (!bounds.since || !bounds.through) throw Error("Задайте период «С» и «По» в поиске событий.");
       status.textContent = "Собираем досье и загружаем материалы источников…";
-      const data = await cardRequest("/" + card.id + "/dossier", bounds);
+      const data = await cardRequest("/" + card.id + "/dossier", {...bounds, disease_query: diseaseQuery});
       content.replaceChildren(el("h3", "Черновик досье · " + data.card.name),
         el("p", displayDay(data.since) + " – " + displayDay(data.through)),
         el("p", data.note));
+      if (diseaseQuery) {
+        const scope = el("details");
+        scope.append(el("summary", "Включённые формы · " + data.scope_cards.length));
+        for (const member of data.scope_cards) scope.append(el("p", member.name));
+        content.append(scope);
+      }
       for (const section of data.sections) {
         content.append(el("h4", section.title));
         for (const item of section.items) {
+          if (item.diseases?.length) content.append(el("p", item.diseases.join(", ")));
           content.append(el("p", item.title + " · источник " + item.source_id),
             el("p", item.text));
         }
@@ -289,20 +296,31 @@ function setupDossierMenu() {
       const params = new URLSearchParams({kind, q: name});
       const cards = await cardRequest("?" + params);
       if (current !== version) return;
-      async function select(card) {
+      async function select(card, diseaseQuery = "") {
         if (current !== version) return;
-        const draft = dossierDraft(card, () => bounds);
+        const draft = dossierDraft(card, () => bounds, diseaseQuery);
         results.replaceChildren(draft);
         status.textContent = card.name;
         draft.querySelector('[data-action="dossier"]').click();
+      }
+      const variants = el("details");
+      if (kind === "disease" && cards.length) {
+        const all = el("button", "Составить общее досье · " + name, "primary");
+        all.type = "button";
+        all.addEventListener("click", () => select({...cards[0], name}, name));
+        results.append(all, variants);
+        variants.append(el("summary", "Выбрать отдельную форму"));
       }
       for (const card of cards) {
         const choose = el("button", "Составить досье · " + card.name, "outline");
         choose.type = "button";
         choose.addEventListener("click", () => select(card));
-        results.append(choose);
+        if (kind === "disease") variants.append(choose);
+        else results.append(choose);
       }
-      status.textContent = cards.length ? "Выберите объект досье." : "Карточка ещё не создана.";
+      status.textContent = cards.length ? (kind === "disease"
+        ? "Общее досье охватывает формы, найденные по названию и сохранённым алиасам."
+        : "Выберите объект досье.") : "Карточка ещё не создана.";
       if (!cards.length) {
         const create = el("button", "Создать карточку и составить досье", "primary");
         create.type = "button";

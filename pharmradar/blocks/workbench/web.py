@@ -109,7 +109,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/search/aliases":
                 return self.search_aliases(params)
             if operation and operation[2] == "dossier":
-                if params.keys() - {"since", "through"}:
+                if params.keys() - {"since", "through", "disease_query"}:
                     raise ValueError("Неизвестный параметр досье")
                 with closing(connect(self.server.db_path, reader=True)) as db:
                     db.execute("BEGIN")
@@ -118,6 +118,7 @@ class Handler(BaseHTTPRequestHandler):
                         int(operation[1]),
                         params.get("since", ""),
                         params.get("through", ""),
+                        disease_query=params.get("disease_query", ""),
                     )
                 return self.json(build_dossier(inputs, load_report))
             if summary:
