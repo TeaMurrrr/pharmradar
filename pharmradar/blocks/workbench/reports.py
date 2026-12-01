@@ -7,6 +7,7 @@ from datetime import date
 from urllib.parse import urlencode, urlsplit
 
 from pharmradar.blocks.evidence.outcomes import outcome_sections
+from pharmradar.blocks.evidence.populations import population_sections
 from pharmradar.blocks.evidence.publications import publication_evidence
 from pharmradar.blocks.evidence.regimens import regimen_sections
 from pharmradar.blocks.identity.aliases import request_json
@@ -63,15 +64,12 @@ def trial_report(record, download):
             "Содержание",
             protocol.get("descriptionModule", {}).get("briefSummary"),
         ),
-        (
-            "Критерии участия",
-            protocol.get("eligibilityModule", {}).get("eligibilityCriteria"),
-        ),
     ]
     if posted and posted != record["published"]:
         sections.insert(
             0, ("Версия в индексе", day_label(record["published"]))
         )
+    sections.extend(population_sections(protocol))
     sections.extend(regimen_sections(protocol))
     sections.extend(outcome_sections(study))
     links = [*record["links"], {"title": "Исходная запись API", "url": url}]
@@ -79,6 +77,29 @@ def trial_report(record, download):
     sections.extend(articles)
     links.extend(references)
     return "Актуальная запись ClinicalTrials.gov", sections, links
+
+
+def load_trial_context(record, download=fetch):
+    """Получить когорту и схему по NCT связанного события-публикации."""
+    origin, sections, links = trial_report(record, download)
+    return {
+        "origin": origin,
+        "sections": [
+            {"title": title, "text": value}
+            for title, value in sections
+            if value
+            and title
+            in (
+                "Исследование",
+                "Версия реестра",
+                "Фаза",
+                "Показания",
+                "Когорта пациентов",
+                "Препарат и схема лечения",
+            )
+        ],
+        "links": links,
+    }
 
 
 def fda_report(record, download):

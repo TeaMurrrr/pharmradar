@@ -1,8 +1,13 @@
 """Подбор оснований и сборка черновика досье по карточке."""
 
+import re
 from http.client import HTTPException
 
 from pharmradar.blocks.identity.cards import get_card, list_cards
+from pharmradar.blocks.monitoring.adapters import (
+    CT_TRIAL_COUNTRIES,
+    LEGACY_CT_ADAPTERS,
+)
 from pharmradar.blocks.monitoring.catalog import report_locator, search
 from pharmradar.blocks.monitoring.records import day
 
@@ -112,7 +117,7 @@ def dossier_inputs(db, card_id, since, through, *, disease_query=""):
     }
 
 
-def build_dossier(inputs, loader):
+def build_dossier(inputs, loader, *, trial_loader=None, summarizer=None):
     """Собрать черновик в памяти с пробелами по источникам и разделам."""
     sections = [
         {"title": title, "items": []}
@@ -125,7 +130,9 @@ def build_dossier(inputs, loader):
         )
     ]
     materials = []
-    for record in inputs["records"]:
+    for record, material_loader in dossier_materials(
+        inputs, loader, trial_loader
+    ):
         proof = record["proof"]
         material = {
             "proof": proof,
@@ -135,12 +142,16 @@ def build_dossier(inputs, loader):
         try:
             if record["locator"] is None:
                 raise ValueError("Версия не найдена")
-            report = loader(record["locator"])
+            report = material_loader(record["locator"])
             material["links"] = report["links"]
             for field in report["sections"]:
                 title = field["title"]
                 index = 2
-                if title in ("Показания", "Критерии участия"):
+                if title in (
+                    "Показания",
+                    "Критерии участия",
+                    "Когорта пациентов",
+                ):
                     index = 0
                 elif title in (
                     "Исследование",
@@ -171,7 +182,7 @@ def build_dossier(inputs, loader):
     )
     for section, gap in zip(sections, gaps):
         section["gap"] = gap
-    return {
+    dossier = {
         "card": inputs["card"],
         "scope_cards": inputs.get("scope_cards", [inputs["card"]]),
         "since": inputs["since"],
@@ -184,3 +195,58 @@ def build_dossier(inputs, loader):
         "загружены на момент создания черновика и требуют проверки "
         "для исторического среза.",
     }
+
+    if summarizer is not None:
+        try:
+            dossier["summary"] = summarizer(dossier)
+        except (OSError, HTTPException, ValueError, KeyError, TypeError):
+            dossier["summary"] = {
+                "status": "unavailable",
+                "cohorts": [],
+                "message": "Сводка когорт и схем сейчас недоступна. "
+                "Загруженные материалы показаны ниже.",
+            }
+    return dossier
+
+
+def dossier_materials(inputs, loader, trial_loader):
+    """Выдать исходные материалы и по одному протоколу на связанный NCT."""
+    records = inputs["records"]
+    yield from ((record, loader) for record in records)
+    if trial_loader is None:
+        return
+    covered = {
+        record["locator"].get("study_id")
+        for record in records
+        if record["locator"]
+        and (
+            record["locator"]["adapter"] in CT_TRIAL_COUNTRIES
+            or record["locator"]["adapter"] in LEGACY_CT_ADAPTERS.values()
+        )
+    }
+    protocols = {}
+    for record in records:
+        locator = record["locator"]
+        nct = locator.get("study_id") if locator else None
+        if not nct or not re.fullmatch(r"NCT[0-9]{8}", nct) or nct in covered:
+            continue
+        if nct not in protocols:
+            url = f"https://clinicaltrials.gov/study/{nct}"
+            links = [{"title": "Протокол исследования", "url": url}]
+            protocols[nct] = {
+                "proof": {
+                    "id": nct,
+                    "source": "ClinicalTrials.gov",
+                    "published": None,
+                    "links": links,
+                    "linked_versions": [],
+                },
+                "diseases": [],
+                "locator": {**locator, "links": links},
+            }
+        protocol = protocols[nct]
+        protocol["proof"]["linked_versions"].append(record["proof"]["id"])
+        protocol["diseases"] = sorted(
+            set(protocol["diseases"] + record.get("diseases", []))
+        )
+    yield from ((record, trial_loader) for record in protocols.values())

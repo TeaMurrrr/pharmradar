@@ -176,6 +176,15 @@ function dossierDraft(card, period = () => dateRange(sinceInput.value, throughIn
         for (const member of data.scope_cards) scope.append(el("p", member.name));
         content.append(scope);
       }
+      if (data.summary) {
+        content.append(el("h4", "Когорты и схемы лечения"), el("p", data.summary.message));
+        for (const row of data.summary.cohorts) {
+          content.append(el("h4", "Когорта пациентов"), el("p", row.population),
+            el("h4", "Схема лечения"), el("p", row.regimen),
+            el("p", row.limitations),
+            el("p", "Основания: " + row.source_ids.join(", ")));
+        }
+      }
       for (const section of data.sections) {
         content.append(el("h4", section.title));
         for (const item of section.items) {
@@ -190,6 +199,9 @@ function dossierDraft(card, period = () => dateRange(sinceInput.value, throughIn
         const proof = material.proof;
         content.append(el("p", proof.id + " · " + proof.source + " · "
           + (displayDay(proof.published) || "Дата публикации не указана")));
+        if (proof.linked_versions?.length) {
+          content.append(el("p", "Связанные записи каталога: " + proof.linked_versions.join(", ")));
+        }
         if (material.message) content.append(el("p", material.message));
         for (const link of material.links || proof.links) {
           const a = el("a", link.title);

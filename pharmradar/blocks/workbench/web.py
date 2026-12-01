@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Lock, Thread
 from urllib.parse import parse_qs, urlsplit
 
+from pharmradar.blocks.evidence.dossier_summary import summarize_cohorts
 from pharmradar.blocks.identity.aliases import (
     card_suggestions,
     propose_aliases,
@@ -32,7 +33,7 @@ from pharmradar.blocks.monitoring.sources import source_overview
 from pharmradar.database import ROOT, connect
 
 from .dossier import build_dossier, dossier_inputs, dossier_sources
-from .reports import load_report, summarize_report
+from .reports import load_report, load_trial_context, summarize_report
 
 STATIC = ROOT / "frontend" / "dist"
 REFRESH_INTERVAL = 24 * 60 * 60
@@ -120,7 +121,14 @@ class Handler(BaseHTTPRequestHandler):
                         params.get("through", ""),
                         disease_query=params.get("disease_query", ""),
                     )
-                return self.json(build_dossier(inputs, load_report))
+                return self.json(
+                    build_dossier(
+                        inputs,
+                        load_report,
+                        trial_loader=load_trial_context,
+                        summarizer=summarize_cohorts,
+                    )
+                )
             if summary:
                 if params != {}:
                     raise ValueError("Ожидается запрос по одному событию")
