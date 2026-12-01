@@ -75,7 +75,13 @@ class ReportTests(unittest.TestCase):
             "descriptionModule": {"briefSummary": "DETAIL_ONLY"},
             "designModule": {"phases": ["PHASE2"]},
             "armsInterventionsModule": {
-                "interventions": [{"type": "DRUG", "name": "Index molecule"}]
+                "interventions": [
+                    {
+                        "type": "DRUG",
+                        "name": "Index molecule",
+                        "description": "REGIMEN_ONLY",
+                    }
+                ]
             },
             "contactsLocationsModule": {
                 "locations": [{"country": "United States"}]
@@ -99,6 +105,7 @@ class ReportTests(unittest.TestCase):
         download.assert_called_once()
         self.assertIn(nct, download.call_args.args[0])
         self.assertIn("DETAIL_ONLY", str(report["sections"]))
+        self.assertIn("REGIMEN_ONLY", str(report["sections"]))
         self.assertIn("нет таблицы результатов", str(report["sections"]))
         self.assertIn(
             {"title": "Номера других реестров", "text": "jRCT2021220002"},
@@ -107,6 +114,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(self.db.total_changes, changes)
         dump = "\n".join(self.db.iterdump())
         self.assertNotIn("DETAIL_ONLY", dump)
+        self.assertNotIn("REGIMEN_ONLY", dump)
         self.assertNotIn("TITLE_ONLY", dump)
         self.assertNotIn("descriptionModule", dump)
 

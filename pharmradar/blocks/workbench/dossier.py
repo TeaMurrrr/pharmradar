@@ -142,7 +142,12 @@ def build_dossier(inputs, loader):
                 index = 2
                 if title in ("Показания", "Критерии участия"):
                     index = 0
-                elif title in ("Исследование", "Фаза", "Статус"):
+                elif title in (
+                    "Исследование",
+                    "Фаза",
+                    "Статус",
+                    "Препарат и схема лечения",
+                ):
                     index = 1
                 sections[index]["items"].append(
                     {
