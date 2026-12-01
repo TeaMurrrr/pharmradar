@@ -48,7 +48,7 @@ async function listDirectory(start = 0) {
   }
 }
 
-async function openCard(id) {
+async function openCard(id, createDossier = false) {
   if (!directory.open) directory.showModal();
   const version = ++directoryVersion;
   cardList.replaceChildren();
@@ -57,7 +57,10 @@ async function openCard(id) {
   directoryStatus.textContent = "Открываем карточку…";
   try {
     const card = await cardRequest("/" + id);
-    if (version === directoryVersion) showDirectoryCard(card);
+    if (version === directoryVersion) {
+      showDirectoryCard(card);
+      if (createDossier) cardDetail.querySelector('[data-action="dossier"]').click();
+    }
   } catch (error) {
     if (version === directoryVersion) directoryStatus.textContent = error.message;
   }
@@ -151,7 +154,8 @@ function showDirectoryCard(card) {
 
 function dossierDraft(card) {
   const panel = el("section");
-  const button = el("button", "Создать черновик досье", "primary");
+  const button = el("button", "Составить досье", "primary");
+  button.dataset.action = "dossier";
   button.type = "button";
   const status = el("p");
   status.setAttribute("role", "status");

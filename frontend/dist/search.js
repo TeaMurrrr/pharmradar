@@ -120,7 +120,10 @@ function eventDetails(r) {
     const button = el("button",card.name,"outline");
     button.type = "button";
     button.addEventListener("click", () => searchCardEvents(card));
-    links.append(button);
+    const dossier = el("button", "Составить досье · " + card.name, "outline");
+    dossier.type = "button";
+    dossier.addEventListener("click", () => openCard(card.id, true));
+    links.append(button, dossier);
   }
   for (const source of r.links) {
     const a = el("a",source.title);
