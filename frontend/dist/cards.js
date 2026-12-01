@@ -177,22 +177,44 @@ function dossierDraft(card, period = () => dateRange(sinceInput.value, throughIn
         content.append(scope);
       }
       if (data.summary) {
-        content.append(el("h4", "Когорты и схемы лечения"), el("p", data.summary.message));
-        for (const row of data.summary.cohorts) {
-          content.append(el("h4", "Когорта пациентов"), el("p", row.population),
-            el("h4", "Схема лечения"), el("p", row.regimen),
-            el("p", row.limitations),
-            el("p", "Основания: " + row.source_ids.join(", ")));
+        content.append(el("p", data.summary.message));
+        const scheme = data.summary.scheme;
+        if (scheme) {
+          content.append(el("h4", "Сводная схема лечения"), el("p", scheme.text),
+            el("h4", "Критерии целевых пациентов"), el("p", scheme.population),
+            el("p", scheme.limitations), el("p", "Источник: " + scheme.source));
+          if (scheme.source_ids.length) content.append(el("p", "Материалы: " + scheme.source_ids.join(", ")));
+        }
+        const cohort = data.summary.russian_cohort;
+        if (cohort) {
+          const measures = {eligible_patients:"Подходящие пациенты", incidence:"Новые случаи за год",
+            prevalence:"Распространённость", unknown:"Вид численности не установлен"};
+          content.append(el("h4", "Когорта пациентов в России"), el("p", cohort.description),
+            el("p", "Численность по Qwen: " + (cohort.count === null ? "не установлена" : cohort.count.toLocaleString("ru-RU"))
+              + (cohort.year ? " · " + cohort.year + " год" : "")),
+            el("p", measures[cohort.measure]),
+            el("p", cohort.reference_note), el("p", cohort.limitations),
+            el("p", "Источник: Qwen. Российская численность требует проверки."));
+          if (cohort.population_match === "broader") {
+            content.append(el("p", "Указанная численность относится к более широкой популяции."));
+          }
         }
       }
-      for (const section of data.sections) {
-        content.append(el("h4", section.title));
+      for (const [index, section] of data.sections.entries()) {
+        let target = content;
+        if (index < 2) {
+          target = el("details");
+          target.append(el("summary", index === 0 ? "Критерии пациентов в исследованиях" : "Схемы в исследованиях"));
+          content.append(target);
+        } else {
+          target.append(el("h4", section.title));
+        }
         for (const item of section.items) {
-          if (item.diseases?.length) content.append(el("p", item.diseases.join(", ")));
-          content.append(el("p", item.title + " · источник " + item.source_id),
+          if (item.diseases?.length) target.append(el("p", item.diseases.join(", ")));
+          target.append(el("p", item.title + " · источник " + item.source_id),
             el("p", item.text));
         }
-        content.append(el("p", section.gap));
+        target.append(el("p", section.gap));
       }
       content.append(el("h4", "Источники"));
       for (const material of data.materials) {

@@ -199,12 +199,21 @@ def build_dossier(inputs, loader, *, trial_loader=None, summarizer=None):
     if summarizer is not None:
         try:
             dossier["summary"] = summarizer(dossier)
-        except (OSError, HTTPException, ValueError, KeyError, TypeError):
+        except (
+            OSError,
+            HTTPException,
+            ValueError,
+            KeyError,
+            TypeError,
+        ) as error:
             dossier["summary"] = {
                 "status": "unavailable",
-                "cohorts": [],
-                "message": "Сводка когорт и схем сейчас недоступна. "
-                "Загруженные материалы показаны ниже.",
+                "message": (
+                    "Достигнут лимит запросов Qwen. Повторите сборку позже."
+                    if "HTTP 429" in str(error)
+                    else "Сводная схема и российская когорта сейчас "
+                    "недоступны. Загруженные материалы показаны ниже."
+                ),
             }
     return dossier
 
