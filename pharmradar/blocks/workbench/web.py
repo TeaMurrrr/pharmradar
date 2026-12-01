@@ -31,7 +31,7 @@ from pharmradar.blocks.monitoring.repository import import_bundle
 from pharmradar.blocks.monitoring.sources import source_overview
 from pharmradar.database import ROOT, connect
 
-from .dossier import dossier_sources
+from .dossier import build_dossier, dossier_inputs, dossier_sources
 from .reports import load_report, summarize_report
 
 STATIC = ROOT / "frontend" / "dist"
@@ -66,7 +66,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         """Обработать действия локального интерфейса с записью или сетью."""
         operation = re.fullmatch(
-            r"/api/cards/([0-9]{1,18})/(suggest|aliases)", self.path
+            r"/api/cards/([0-9]{1,18})/(suggest|aliases|dossier)", self.path
         )
         summary = re.fullmatch(
             r"/api/records/([0-9]{1,18})/summary", self.path
@@ -108,6 +108,18 @@ class Handler(BaseHTTPRequestHandler):
             params = json.loads(body)
             if self.path == "/api/search/aliases":
                 return self.search_aliases(params)
+            if operation and operation[2] == "dossier":
+                if params.keys() - {"since", "through"}:
+                    raise ValueError("Неизвестный параметр досье")
+                with closing(connect(self.server.db_path, reader=True)) as db:
+                    db.execute("BEGIN")
+                    inputs = dossier_inputs(
+                        db,
+                        int(operation[1]),
+                        params.get("since", ""),
+                        params.get("through", ""),
+                    )
+                return self.json(build_dossier(inputs, load_report))
             if summary:
                 if params != {}:
                     raise ValueError("Ожидается запрос по одному событию")

@@ -144,8 +144,57 @@ function showDirectoryCard(card) {
       ? "Алиасы · " + card.aliases.join(", ") : "Алиасы ещё не добавлены."),
     events
   );
+  cardDetail.append(dossierDraft(card));
   if (card.kind === "drug") cardDetail.append(dossierSources(card));
   cardDetail.append(form, status);
+}
+
+function dossierDraft(card) {
+  const panel = el("section");
+  const button = el("button", "Создать черновик досье", "primary");
+  button.type = "button";
+  const status = el("p");
+  status.setAttribute("role", "status");
+  const content = el("div", "", "event-report");
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      const bounds = dateRange(sinceInput.value, throughInput.value);
+      if (!bounds.since || !bounds.through) throw Error("Задайте период «С» и «По» в поиске событий.");
+      status.textContent = "Собираем досье и загружаем материалы источников…";
+      const data = await cardRequest("/" + card.id + "/dossier", bounds);
+      content.replaceChildren(el("h3", "Черновик досье · " + data.card.name),
+        el("p", displayDay(data.since) + " – " + displayDay(data.through)),
+        el("p", data.note));
+      for (const section of data.sections) {
+        content.append(el("h4", section.title));
+        for (const item of section.items) {
+          content.append(el("p", item.title + " · источник " + item.source_id),
+            el("p", item.text));
+        }
+        content.append(el("p", section.gap));
+      }
+      content.append(el("h4", "Источники"));
+      for (const material of data.materials) {
+        const proof = material.proof;
+        content.append(el("p", proof.id + " · " + proof.source + " · "
+          + (displayDay(proof.published) || "Дата публикации не указана")));
+        if (material.message) content.append(el("p", material.message));
+        for (const link of material.links || proof.links) {
+          const a = el("a", link.title);
+          a.href = link.url;
+          content.append(a, el("br"));
+        }
+      }
+      status.textContent = "Черновик готов · событий " + data.event_count;
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  panel.append(button, status, content);
+  return panel;
 }
 
 function dossierSources(card) {

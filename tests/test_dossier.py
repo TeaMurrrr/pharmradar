@@ -37,3 +37,38 @@ class DossierTests(unittest.TestCase):
                 self.assertEqual(proof["links"], row["links"])
                 with self.assertRaises(ValueError):
                     dossier_sources(db, list_cards(db, "disease")[0]["id"])
+
+    def test_draft_survives_source_failure_without_writing_content(self):
+        from pharmradar.blocks.workbench.dossier import (
+            build_dossier,
+            dossier_inputs,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "catalog.sqlite3"
+            initialize(path, demo=True)
+            with closing(connect(path)) as db:
+                card = list_cards(db, "drug", "Пасритамиг")[0]["id"]
+                inputs = dossier_inputs(db, card, "01/06/2025", "30/06/2025")
+                draft = build_dossier(
+                    inputs,
+                    lambda locator: {
+                        "sections": [
+                            {"title": "Показания", "text": "ONLY_RAM"}
+                        ],
+                        "links": [],
+                    },
+                )
+                self.assertEqual(len(draft["sections"]), 5)
+                self.assertIn("ONLY_RAM", str(draft["sections"][0]))
+                self.assertNotIn("ONLY_RAM", "\n".join(db.iterdump()))
+
+                def failed(locator):
+                    raise OSError("down")
+
+                draft = build_dossier(inputs, failed)
+                self.assertEqual(
+                    draft["materials"][0]["status"], "unavailable"
+                )
+                with self.assertRaises(ValueError):
+                    dossier_inputs(db, card, "", "")
