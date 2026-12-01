@@ -90,16 +90,13 @@ function showDirectoryCard(card) {
   const manualLabel = el("label", "Добавить алиас вручную");
   manualLabel.htmlFor = manual.id;
   const suggest = el("button", "Варианты написания", "outline");
-  const model = el("button", "Запросить синонимы заболевания у Qwen", "outline");
-  model.type = "button";
   suggest.type = "button";
   const save = el("button", "Сохранить проверенные алиасы", "primary");
-  async function getSuggestions(useModel) {
-    model.disabled = true;
+  async function getSuggestions() {
     suggest.disabled = true;
-    status.textContent = useModel ? "Qwen подбирает варианты…" : "Проверяем написания…";
+    status.textContent = "Проверяем написания…";
     try {
-      const data = await cardRequest("/" + card.id + "/suggest", useModel ? {mode: "qwen"} : {});
+      const data = await cardRequest("/" + card.id + "/suggest", {});
       options.replaceChildren(el("legend", "Отметьте проверенные варианты"));
       for (const value of data.aliases) {
         const label = el("label", "", "alias-option");
@@ -115,11 +112,9 @@ function showDirectoryCard(card) {
       status.textContent = error.message;
     } finally {
       suggest.disabled = false;
-      model.disabled = false;
     }
   }
-  suggest.addEventListener("click", () => getSuggestions(false));
-  model.addEventListener("click", () => getSuggestions(true));
+  suggest.addEventListener("click", getSuggestions);
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const aliases = Array.from(options.querySelectorAll(":checked"), item => item.value);
@@ -143,7 +138,6 @@ function showDirectoryCard(card) {
     }
   });
   form.append(suggest);
-  if (card.kind === "disease") form.append(model);
   form.append(options, manualLabel, manual, save);
   cardDetail.replaceChildren(
     el("h3", card.name), el("p", card.aliases.length

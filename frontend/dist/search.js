@@ -204,7 +204,8 @@ function showAliasStatus(text) {
   status.hidden = !text;
 }
 
-function aliasesFor(value) {
+function aliasesFor(value, bounds) {
+  if (!bounds.since || !bounds.through || selectedCard) return null;
   if (aliasLookup?.query === value) return aliasLookup;
   aliasLookup = null;
   if (!/\p{L}/u.test(value)) return null;
@@ -301,7 +302,7 @@ async function applySearch(start=0) {
   const params = new URLSearchParams({q:query.value,country:countries[country.value] || "",kind:kind.value,
     ...bounds,limit:String(pageSize),offset:String(offset)});
   if (selectedCard) params.set("card",selectedCard.id);
-  const lookup = aliasesFor(query.value.trim());
+  const lookup = aliasesFor(query.value.trim(), bounds);
   $("status").textContent = "Поиск в локальной базе…";
   try {
     let data;
