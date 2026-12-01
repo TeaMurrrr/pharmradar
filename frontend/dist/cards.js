@@ -152,7 +152,7 @@ function showDirectoryCard(card) {
   cardDetail.append(form, status);
 }
 
-function dossierDraft(card) {
+function dossierDraft(card, period = () => dateRange(sinceInput.value, throughInput.value)) {
   const panel = el("section");
   const button = el("button", "Составить досье", "primary");
   button.dataset.action = "dossier";
@@ -163,7 +163,7 @@ function dossierDraft(card) {
   button.addEventListener("click", async () => {
     button.disabled = true;
     try {
-      const bounds = dateRange(sinceInput.value, throughInput.value);
+      const bounds = period();
       if (!bounds.since || !bounds.through) throw Error("Задайте период «С» и «По» в поиске событий.");
       status.textContent = "Собираем досье и загружаем материалы источников…";
       const data = await cardRequest("/" + card.id + "/dossier", bounds);
@@ -252,7 +252,82 @@ function dossierSources(card) {
   return panel;
 }
 
+function setupDossierMenu() {
+  const dialog = $("dossier");
+  const form = $("dossier-form");
+  const status = $("dossier-status");
+  const results = $("dossier-results");
+  let version = 0;
+  function invalidate() {
+    ++version;
+    results.replaceChildren();
+    status.textContent = "";
+  }
+  form.addEventListener("input", invalidate);
+  dialog.addEventListener("close", invalidate);
+  $("open-dossier").hidden = false;
+  $("open-dossier").addEventListener("click", () => {
+    $("dossier-since").value = sinceInput.value;
+    $("dossier-through").value = throughInput.value;
+    invalidate();
+    dialog.showModal();
+    $("dossier-query").focus();
+  });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    invalidate();
+    const current = version;
+    const submit = form.querySelector('button');
+    try {
+      const bounds = dateRange($("dossier-since").value, $("dossier-through").value);
+      if (!bounds.since || !bounds.through) throw Error("Укажите обе даты периода.");
+      const kind = $("dossier-kind").value;
+      const name = $("dossier-query").value.trim();
+      if (!name) throw Error("Введите название заболевания или препарата.");
+      submit.disabled = true;
+      status.textContent = "Ищем карточки…";
+      const params = new URLSearchParams({kind, q: name});
+      const cards = await cardRequest("?" + params);
+      if (current !== version) return;
+      async function select(card) {
+        if (current !== version) return;
+        const draft = dossierDraft(card, () => bounds);
+        results.replaceChildren(draft);
+        status.textContent = card.name;
+        draft.querySelector('[data-action="dossier"]').click();
+      }
+      for (const card of cards) {
+        const choose = el("button", "Составить досье · " + card.name, "outline");
+        choose.type = "button";
+        choose.addEventListener("click", () => select(card));
+        results.append(choose);
+      }
+      status.textContent = cards.length ? "Выберите объект досье." : "Карточка ещё не создана.";
+      if (!cards.length) {
+        const create = el("button", "Создать карточку и составить досье", "primary");
+        create.type = "button";
+        create.addEventListener("click", async () => {
+          create.disabled = true;
+          try {
+            const card = await cardRequest("", {kind, name});
+            await select(card);
+          } catch (error) {
+            if (current === version) status.textContent = error.message;
+            create.disabled = false;
+          }
+        });
+        results.append(create);
+      }
+    } catch (error) {
+      if (current === version) status.textContent = error.message;
+    } finally {
+      submit.disabled = false;
+    }
+  });
+}
+
 if (local) {
+  setupDossierMenu();
   $("pick-disease").hidden = false;
   $("pick-disease").addEventListener("click", () => {
     cardKind.value = "disease";

@@ -24,6 +24,7 @@
   <header class="top"><div class="wrap bar">
     <a class="brand" href="./index.html" aria-label="Фармрадар, главная"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-radar"/></svg></span>Фармрадар</a>
     <div class="catalog-actions">
+      <button id="open-dossier" class="primary" type="button" hidden>Составить досье</button>
       <button id="open-cards" class="text-button" type="button" hidden>Справочник</button>
       <button id="open-about" class="text-button" type="button"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>О выпуске</button>
     </div>
@@ -109,6 +110,23 @@
     </section>
   </main>
 
+  <dialog id="dossier" aria-labelledby="dossier-title">
+    <h2 id="dossier-title">Составить досье</h2>
+    <form id="dossier-form" class="card-form">
+      <label for="dossier-kind">Объект досье</label>
+      <select id="dossier-kind"><option value="disease">Заболевание</option><option value="drug">Препарат</option></select>
+      <label for="dossier-query">Название или алиас</label>
+      <input id="dossier-query" type="search" maxlength="240" required>
+      <label for="dossier-since">С</label>
+      <input id="dossier-since" type="text" placeholder="ДД/ММ/ГГГГ" required>
+      <label for="dossier-through">По включительно</label>
+      <input id="dossier-through" type="text" placeholder="ДД/ММ/ГГГГ" required>
+      <button class="primary">Найти и продолжить</button>
+    </form>
+    <p id="dossier-status" role="status"></p>
+    <div id="dossier-results"></div>
+    <form method="dialog"><button class="outline">Закрыть</button></form>
+  </dialog>
   <dialog id="cards" aria-labelledby="cards-title">
     <h2 id="cards-title">Справочник</h2>
     <form id="cards-search" class="card-form">
