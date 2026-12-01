@@ -119,7 +119,7 @@ function eventDetails(r) {
   for (const card of r.cards || []) {
     const button = el("button",card.name,"outline");
     button.type = "button";
-    button.addEventListener("click", () => openCard(card.id));
+    button.addEventListener("click", () => searchCardEvents(card));
     links.append(button);
   }
   for (const source of r.links) {

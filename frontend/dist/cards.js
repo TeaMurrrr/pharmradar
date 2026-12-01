@@ -63,6 +63,13 @@ async function openCard(id) {
   }
 }
 
+function searchCardEvents(card) {
+  query.value = "";
+  selectedCard = card;
+  if (directory.open) directory.close();
+  applySearch();
+}
+
 function showDirectoryCard(card) {
   ++directoryVersion;
   directoryStatus.textContent = "";
@@ -70,13 +77,7 @@ function showDirectoryCard(card) {
   cardList.replaceChildren();
   $("cards-pager").hidden = true;
   const events = el("button", "Показать связанные события", "outline");
-  events.addEventListener("click", () => {
-    if (card.kind === "disease") query.value = "";
-    else resetSearch({run: false});
-    selectedCard = card;
-    directory.close();
-    applySearch();
-  });
+  events.addEventListener("click", () => searchCardEvents(card));
   const status = el("p");
   status.setAttribute("role", "status");
   const form = el("form", "", "card-form");
