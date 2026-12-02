@@ -1,5 +1,7 @@
 """Пять кейсов досье по Word-образцу из папки examples."""
 
+from pharmradar.blocks.cohorts.russian_baseline import baseline_rows
+
 from .clinical_display import clinical_materials
 from .console import day_label
 
@@ -196,6 +198,16 @@ def dossier_template(dossier):
             ],
         },
     ]
+    cases[0]["rows"][1][0] = "Оценка модели (не подтверждена)"
+    cases[0]["rows"].insert(
+        1,
+        [
+            "Подтверждённая численность целевой группы",
+            "Не установлена",
+            "Требуется первичный источник для выбранных критериев",
+        ],
+    )
+    cases[0]["rows"].extend(baseline_rows(dossier))
     # Исходные фрагменты относятся к конкретному подтверждению. Они
     # остаются под кейсом сравнения, чтобы не смешать их со сводкой Qwen.
     evidence = [

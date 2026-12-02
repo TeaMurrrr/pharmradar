@@ -49,7 +49,7 @@ class WordDossierTests(unittest.TestCase):
         self.assertEqual(
             [c["title"] for c in report["cases"]], list(CASE_TITLES)
         )
-        self.assertEqual(report["cases"][0]["rows"][1][1], "0")
+        self.assertEqual(report["cases"][0]["rows"][2][1], "0")
         body = word_dossier(report)
         with ZipFile(io.BytesIO(body)) as output, ZipFile(path) as source:
             xml = output.read("word/document.xml")
