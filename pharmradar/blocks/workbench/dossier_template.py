@@ -301,9 +301,16 @@ def dossier_template(dossier):
                 "links": material.get("links", proof.get("links", [])),
             }
         )
+    indication_name = (dossier.get("indication") or {}).get("name")
+    if indication_name:
+        cases[1]["paragraphs"].insert(
+            0, "Выбранное показание: " + indication_name
+        )
     return {
         "title": "Досье "
-        + (dossier["card"].get("name") or str(dossier["card"].get("id", ""))),
+        + (dossier["card"].get("name") or str(dossier["card"].get("id", "")))
+        + (" · " + indication_name if indication_name else ""),
+        "indication": (dossier.get("indication") or {}).get("name", ""),
         "period": day_label(dossier["since"])
         + " – "
         + day_label(dossier["through"]),

@@ -25,7 +25,12 @@ def summarize_cohorts(dossier, *, progress=None):
             )
     result = draft_profile(
         {
-            "card": dossier["card"]["name"],
+            "card": dossier["card"]["name"]
+            + (
+                " при " + dossier["indication"]["name"]
+                if dossier.get("indication")
+                else ""
+            ),
             "kind": dossier["card"].get("kind", ""),
             "since": dossier["since"],
             "through": dossier["through"],

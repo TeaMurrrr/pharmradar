@@ -201,13 +201,60 @@ function dossierDraft(card, period = () => dateRange(sinceInput.value, throughIn
   const status = el("p");
   status.setAttribute("role", "status");
   const content = el("div", "", "event-report");
+  const choices = el("div");
+  let indicationId = null;
   button.addEventListener("click", async () => {
     button.disabled = true;
     try {
       const bounds = period();
       if (!bounds.since || !bounds.through) throw Error("Задайте период «С» и «По» в поиске событий.");
+      if (card.kind === "drug" && indicationId === null) {
+        status.textContent = "Ищем показания в локальном каталоге…";
+        const options = await cardRequest("/" + card.id + "/indications");
+        choices.replaceChildren();
+        for (const option of options) {
+          const group = el("section");
+          const choose = el("button", option.card.name, "outline");
+          choose.type = "button";
+          choose.addEventListener("click", () => {
+            if (button.disabled) return;
+            indicationId = option.card.id;
+            choices.replaceChildren(el("p", "Выбранное показание · " + option.card.name));
+            const change = el("button", "Изменить показание", "outline");
+            change.type = "button";
+            change.addEventListener("click", () => {
+              if (button.disabled) return;
+              indicationId = null;
+              content.replaceChildren();
+              button.click();
+            });
+            choices.append(change);
+            button.click();
+          });
+          const evidence = el("details");
+          evidence.append(el("summary", "Основания связи"));
+          for (const proof of option.evidence) {
+            evidence.append(el("p", proof.source + " · " +
+              (proof.published || proof.event_date || "Дата неизвестна") + " · " + proof.basis));
+            for (const link of proof.links || []) {
+              if (!/^https?:\/\//i.test(link.url)) continue;
+              const a = el("a", link.title || "Источник");
+              a.href = link.url;
+              a.target = "_blank";
+              a.rel = "noopener noreferrer";
+              evidence.append(a);
+            }
+          }
+          group.append(choose, evidence);
+          choices.append(group);
+        }
+        status.textContent = options.length
+          ? "Выберите заболевание или его форму для досье."
+          : "В локальном каталоге нет связанных показаний. Требуется уточнить данные.";
+        return;
+      }
       status.textContent = "Собираем досье и загружаем материалы источников…";
-      const data = await requestDossier(card, {...bounds, disease_query: diseaseQuery}, message => { status.textContent = message; });
+      const data = await requestDossier(card, {...bounds, disease_query: diseaseQuery, ...(indicationId === null ? {} : {indication_id: indicationId})}, message => { status.textContent = message; });
       content.replaceChildren(dossierReport(data));
       status.textContent = "Черновик готов · событий " + data.event_count;
     } catch (error) {
@@ -216,7 +263,7 @@ function dossierDraft(card, period = () => dateRange(sinceInput.value, throughIn
       button.disabled = false;
     }
   });
-  panel.append(button, status, content);
+  panel.append(button, status, choices, content);
   return panel;
 }
 

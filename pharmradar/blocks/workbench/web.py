@@ -21,6 +21,7 @@ from pharmradar.blocks.identity.cards import (
     get_card,
     list_cards,
 )
+from pharmradar.blocks.identity.indications import drug_indications
 from pharmradar.blocks.monitoring.catalog import (
     alias_query_subject,
     coverage,
@@ -85,7 +86,12 @@ class Handler(BaseHTTPRequestHandler):
             emit({"type": "progress", "message": message})
 
         try:
-            if params.keys() - {"since", "through", "disease_query"}:
+            if params.keys() - {
+                "since",
+                "through",
+                "disease_query",
+                "indication_id",
+            }:
                 raise ValueError("Неизвестный параметр досье")
             progress("Поиск событий выбранного периода")
             with closing(connect(self.server.db_path, reader=True)) as db:
@@ -96,6 +102,7 @@ class Handler(BaseHTTPRequestHandler):
                     params.get("since", ""),
                     params.get("through", ""),
                     disease_query=params.get("disease_query", ""),
+                    indication_id=params.get("indication_id"),
                     progress=progress,
                 )
             result = build_dossier(
@@ -192,7 +199,12 @@ class Handler(BaseHTTPRequestHandler):
             ):
                 return self.stream_dossier(int(operation[1]), params)
             if operation and operation[2] == "dossier":
-                if params.keys() - {"since", "through", "disease_query"}:
+                if params.keys() - {
+                    "since",
+                    "through",
+                    "disease_query",
+                    "indication_id",
+                }:
                     raise ValueError("Неизвестный параметр досье")
                 with closing(connect(self.server.db_path, reader=True)) as db:
                     db.execute("BEGIN")
@@ -202,6 +214,7 @@ class Handler(BaseHTTPRequestHandler):
                         params.get("since", ""),
                         params.get("through", ""),
                         disease_query=params.get("disease_query", ""),
+                        indication_id=params.get("indication_id"),
                     )
                 return self.json(
                     build_dossier(
@@ -409,6 +422,11 @@ class Handler(BaseHTTPRequestHandler):
                             offset=int(params.get("offset", ["0"])[-1]),
                         )
                     )
+                indications = re.fullmatch(
+                    r"/api/cards/([0-9]{1,18})/indications", path.path
+                )
+                if indications:
+                    return self.json(drug_indications(db, int(indications[1])))
                 card = re.fullmatch(r"/api/cards/([0-9]{1,18})", path.path)
                 if card:
                     result = get_card(db, int(card[1]))

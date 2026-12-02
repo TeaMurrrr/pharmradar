@@ -3,7 +3,11 @@
 import re
 from http.client import HTTPException
 
-from pharmradar.blocks.identity.cards import get_card, list_cards
+from pharmradar.blocks.identity.cards import (
+    cards_by_event,
+    get_card,
+    list_cards,
+)
 from pharmradar.blocks.monitoring.adapters import (
     CT_TRIAL_COUNTRIES,
     LEGACY_CT_ADAPTERS,
@@ -46,7 +50,14 @@ def dossier_sources(db, card_id, since="", through="", offset=0):
 
 
 def dossier_inputs(
-    db, card_id, since, through, *, disease_query="", progress=None
+    db,
+    card_id,
+    since,
+    through,
+    *,
+    disease_query="",
+    progress=None,
+    indication_id=None,
 ):
     """Зафиксировать события и реквизиты до загрузки материалов источников."""
     if not since or not through:
@@ -54,6 +65,21 @@ def dossier_inputs(
     card = get_card(db, card_id)
     if card is None:
         raise ValueError("Карточка не найдена")
+    indication = None
+    if indication_id is not None:
+        if isinstance(indication_id, bool) or not isinstance(
+            indication_id, int
+        ):
+            raise ValueError("Некорректное показание")
+        indication = get_card(db, indication_id)
+        if (
+            card["kind"] != "drug"
+            or not indication
+            or indication["kind"] != "disease"
+        ):
+            raise ValueError("Выберите показание для препарата")
+        if disease_query:
+            raise ValueError("Выберите отдельное показание")
     scope_cards = [card]
     if disease_query:
         if card["kind"] != "disease" or not disease_query.strip():
@@ -98,10 +124,23 @@ def dossier_inputs(
             if offset >= page["total"]:
                 break
     events = list(unique_events.values())
+    if indication:
+        events = [
+            e
+            for e in events
+            if any(c["id"] == indication_id for c in e["cards"])
+        ]
+    linked = cards_by_event(
+        db, [p["id"] for e in events for p in e["confirmations"]]
+    )
     scope_ids = {c["id"] for c in scope_cards}
     records = {}
     for event in events:
         for proof in event["confirmations"]:
+            if indication and not any(
+                c["id"] == indication_id for c in linked.get(proof["id"], [])
+            ):
+                continue
             stamp = proof["published"] or proof["event_date"]
             if (
                 stamp
@@ -127,7 +166,8 @@ def dossier_inputs(
                 }
     return {
         "records": list(records.values()),
-        "scope_cards": scope_cards,
+        "scope_cards": [indication] if indication else scope_cards,
+        "indication": indication,
         "card": card,
         "since": day(since).isoformat(),
         "through": day(through).isoformat(),
@@ -221,6 +261,7 @@ def build_dossier(
         section["gap"] = gap
     dossier = {
         "card": inputs["card"],
+        "indication": inputs.get("indication"),
         "scope_cards": inputs.get("scope_cards", [inputs["card"]]),
         "since": inputs["since"],
         "through": inputs["through"],

@@ -560,7 +560,9 @@ def select_candidates(
                     "Клиническая интерпретация Qwen · " + candidate["name"]
                 )
             model_calls += 1
-            contexts = assessor(subject, inputs["card"], bundle)
+            contexts = assessor(
+                subject, inputs.get("indication") or inputs["card"], bundle
+            )
             if not contexts:
                 raise ValueError("Нет оценки")
             for context in contexts:
