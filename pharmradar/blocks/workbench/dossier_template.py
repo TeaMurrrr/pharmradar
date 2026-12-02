@@ -1,5 +1,6 @@
 """Пять кейсов досье по Word-образцу из папки examples."""
 
+from pharmradar.blocks.cohorts.estimation import estimation_rows
 from pharmradar.blocks.cohorts.russian_baseline import baseline_rows
 
 from .clinical_display import clinical_materials
@@ -208,6 +209,7 @@ def dossier_template(dossier):
         ],
     )
     cases[0]["rows"].extend(baseline_rows(dossier))
+    cases[0]["rows"].extend(estimation_rows(dossier.get("cohort_scenario")))
     # Исходные фрагменты относятся к конкретному подтверждению. Они
     # остаются под кейсом сравнения, чтобы не смешать их со сводкой Qwen.
     evidence = [
