@@ -97,3 +97,74 @@ class ApplicabilityTests(unittest.TestCase):
             ]
         )
         self.assertEqual(selected_application(row, candidate, None), {})
+
+    def test_components_propose_link_but_require_review(self):
+        protocol = {
+            "armsInterventionsModule": {
+                "armGroups": [
+                    {"label": "Code + background"},
+                    {"label": "Placebo + background"},
+                ],
+                "interventions": [
+                    {
+                        "name": "BAY123 / Example drug (ODM-1)",
+                        "armGroupLabels": ["Code + background"],
+                    },
+                    {
+                        "name": "Standard ADT (androgen deprivation therapy)",
+                        "armGroupLabels": [
+                            "Code + background",
+                            "Placebo + background",
+                        ],
+                    },
+                    {
+                        "name": "Placebo",
+                        "armGroupLabels": ["Placebo + background"],
+                    },
+                ],
+            }
+        }
+        group = {
+            "title": "BAY123",
+            "description": "BAY123 with androgen deprivation therapy",
+        }
+        row = result_context(
+            protocol, group, "All randomized patients", None, None
+        )
+        self.assertEqual(row["regimen_link_status"], "component_candidate")
+        self.assertEqual(len(row["regimen"]["interventions"]), 2)
+        self.assertTrue(row["regimen_link_evidence"])
+        row["conditions"] = ["Disease A"]
+        self.assertFalse(
+            selected_application(
+                row, {"name": "Example drug"}, {"name": "Disease A"}
+            )["summary_eligible"]
+        )
+        incomplete = result_context(
+            protocol, {"title": "BAY123"}, None, None, None
+        )
+        self.assertIsNone(incomplete["regimen"])
+        contradictory = result_context(
+            protocol,
+            {"title": "BAY123 plus Placebo and androgen deprivation therapy"},
+            None,
+            None,
+            None,
+        )
+        self.assertIsNone(contradictory["regimen"])
+
+    def test_same_components_in_two_arms_remain_ambiguous(self):
+        protocol = {
+            "armsInterventionsModule": {
+                "armGroups": [{"label": "Dose one"}, {"label": "Dose two"}],
+                "interventions": [
+                    {
+                        "name": "Medicine",
+                        "armGroupLabels": ["Dose one", "Dose two"],
+                    }
+                ],
+            }
+        }
+        row = result_context(protocol, {"title": "Medicine"}, None, None, None)
+        self.assertEqual(row["regimen_link_status"], "ambiguous")
+        self.assertIsNone(row["regimen"])

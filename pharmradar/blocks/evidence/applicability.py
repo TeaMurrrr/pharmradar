@@ -8,6 +8,57 @@ def normalized(value):
     return " ".join((value or "").casefold().split())
 
 
+def component_matches(module, group):
+    """Предложить группу по составу для проверки экспертом."""
+    text = normalized(
+        " ".join(filter(None, (group.get("title"), group.get("description"))))
+    )
+    found = set()
+    evidence = []
+    for index, drug in enumerate(module.get("interventions", [])):
+        name = drug.get("name", "")
+        aliases = [name, *drug.get("otherNames", [])]
+        # Коды и расшифровки берутся только из опубликованного имени.
+        # Это признаки кандидата связи, а не новые глобальные алиасы.
+        aliases.extend(re.findall(r"\b[A-Z]{2,}[-]?\d+[A-Z0-9-]*\b", name))
+        aliases.extend(
+            part
+            for part in re.findall(r"\(([^()]+)\)", name)
+            if len(part.split()) >= 3
+        )
+        hits = [
+            alias
+            for alias in aliases
+            if len(alias.strip()) >= 4
+            and re.search(
+                r"(?<!\w)" + re.escape(normalized(alias)) + r"(?!\w)", text
+            )
+        ]
+        if hits:
+            found.add(index)
+            evidence.append(
+                {
+                    "path": (
+                        "protocolSection.armsInterventionsModule."
+                        f"interventions[{index}]"
+                    ),
+                    "matched_terms": hits,
+                }
+            )
+    matches = []
+    if not found:
+        return matches, evidence
+    for index, arm in enumerate(module.get("armGroups", [])):
+        expected = {
+            di
+            for di, drug in enumerate(module.get("interventions", []))
+            if arm.get("label") in drug.get("armGroupLabels", [])
+        }
+        if expected and found == expected:
+            matches.append((index, arm))
+    return matches, evidence
+
+
 def result_context(protocol, group, population, class_title, category):
     """Сопоставить группу по единственному точному названию протокола."""
     module = protocol.get("armsInterventionsModule", {})
@@ -17,6 +68,11 @@ def result_context(protocol, group, population, class_title, category):
         for index, arm in enumerate(module.get("armGroups", []))
         if title and normalized(arm.get("label")) == title
     ]
+    method = "exact_title"
+    component_evidence = []
+    if not matches:
+        matches, component_evidence = component_matches(module, group)
+        method = "component_candidate"
     text = " ".join(filter(None, (population, class_title, category)))
     if re.search(r"exploratory|post[- ]hoc|поисков|пост.?хок", text, re.I):
         scope = "exploratory"
@@ -30,6 +86,7 @@ def result_context(protocol, group, population, class_title, category):
         scope = "unknown"
     result = {
         "regimen": None,
+        "regimen_link_evidence": component_evidence,
         "analysis_scope": scope,
         "analysis_scope_basis": text,
         "unverified_criteria": ["stage", "line", "biomarker"],
@@ -64,7 +121,7 @@ def result_context(protocol, group, population, class_title, category):
         "path": f"protocolSection.armsInterventionsModule.armGroups[{index}]",
     }
     result["regimen_link_status"] = (
-        "exact_title" if interventions else "missing_interventions"
+        method if interventions else "missing_interventions"
     )
     return result
 
