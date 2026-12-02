@@ -123,3 +123,42 @@ def reviewed_outcome_rows(nct, available_on):
             }
         )
     return rows
+
+
+def abstract_evidence(nct, articles):
+    """Показать аннотации и точное упоминание NCT без оценки эффекта."""
+    sections = []
+    for article in articles:
+        parts = article.get("abstract", [])
+        text = "\n".join(
+            f"{p['label']}: {p['text']} [{p['path']}]" for p in parts
+        )
+        matched = bool(
+            re.search(
+                r"(?<!\w)" + re.escape(nct) + r"(?!\w)",
+                article.get("title", "") + "\n" + text,
+                re.I,
+            )
+        )
+        sections.append(
+            (
+                "Аннотация PubMed · " + article["pmid"],
+                article.get("title", "")
+                + "\n"
+                + "Статус загрузки: "
+                + article["status"]
+                + "\n"
+                + (
+                    "Точный NCT упомянут в тексте."
+                    if matched
+                    else "Точное упоминание NCT в тексте не найдено."
+                )
+                + " Препарат, группа и исход требуют проверки.\n"
+                + text
+                + "\nЗапрос: "
+                + article["request"]
+                + "\nПолучено: "
+                + article["retrieved_at"],
+            )
+        )
+    return sections

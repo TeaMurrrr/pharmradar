@@ -8,7 +8,10 @@ from urllib.parse import urlencode, urlsplit
 
 from pharmradar.blocks.evidence.outcomes import outcome_rows, outcome_sections
 from pharmradar.blocks.evidence.populations import population_sections
-from pharmradar.blocks.evidence.publications import publication_evidence
+from pharmradar.blocks.evidence.publications import (
+    abstract_evidence,
+    publication_evidence,
+)
 from pharmradar.blocks.evidence.regimens import (
     intervention_roles,
     regimen_sections,
@@ -29,7 +32,10 @@ from pharmradar.blocks.monitoring.adapters import (
 )
 from pharmradar.blocks.monitoring.collection import fetch
 from pharmradar.blocks.monitoring.periods import exclusive_end
-from pharmradar.blocks.monitoring.pubmed import search_publications
+from pharmradar.blocks.monitoring.pubmed import (
+    load_abstracts,
+    search_publications,
+)
 from pharmradar.database import DEMO, DEMO_INDEX
 
 from .console import day_label
@@ -90,6 +96,9 @@ def trial_report(record, download, *, studies=None):
                 + json.dumps(search, ensure_ascii=False),
             )
         )
+        sections.extend(
+            abstract_evidence(nct, load_abstracts(search["ids"], download))
+        )
         links.extend(
             {
                 "title": f"PubMed {pmid} · требует проверки",
@@ -114,6 +123,7 @@ def load_trial_context(record, download=fetch):
             if value
             and (
                 title.startswith("Клинический исход")
+                or title.startswith("Аннотация PubMed")
                 or title
                 in (
                     "Поиск публикаций PubMed",
