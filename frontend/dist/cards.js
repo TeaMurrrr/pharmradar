@@ -654,7 +654,21 @@ function cohortEditor(data, panel, onDirty = () => {}) {
   form.addEventListener("input", event => {
     if (event.target !== reviewed) changed();
   });
-  form.append(submit, forget, status);
+  const save = el("button", "Сохранить черновик сценария");
+  save.type = "button";
+  save.addEventListener("click", () => {
+    try {
+      if (!draftKey) throw Error("Нет идентификатора карточки: сохранение недоступно.");
+      const draft = cohortDraft({base: {population: population.value,
+        count: count.value, year: year.value, measure: measure.value,
+        source: source.value}, steps: fields.map(f => ({population: f.name.value,
+        fraction: f.fraction.value, source: f.reference.value}))});
+      localStorage.setItem(draftKey, JSON.stringify(draft));
+      data.cohortScenario = draft;
+      status.textContent = "Черновик сохранён в этом браузере. Расчёт и Word не изменены; для применения нужен пересчёт.";
+    } catch (error) { status.textContent = "Черновик не сохранён: " + error.message; }
+  });
+  form.append(save, submit, forget, status);
   form.addEventListener("submit", async event => {
     event.preventDefault(); submit.disabled = true;
     const requestRevision = revision.current();
@@ -686,6 +700,7 @@ function cohortEditor(data, panel, onDirty = () => {}) {
     population.value = saved.base.population; count.value = saved.base.count;
     year.value = saved.base.year; source.value = saved.base.source;
     measure.value = saved.base.measure; reviewed.checked = false;
+    while (fields.length > saved.steps.length) fields.pop().group.remove();
     while (fields.length < saved.steps.length) addStep();
     saved.steps.forEach((s, i) => {
       fields[i].name.value = s.population; fields[i].fraction.value = s.fraction;
@@ -714,6 +729,9 @@ function cohortDraft(value) {
     return v;
   };
   const number = v => {
+    // Черновик хранит пустое поле отдельно от нуля и не запускает расчёт.
+    if (typeof v === "string" && v.length <= 100 &&
+        (v.trim() === "" || Number.isFinite(Number(v)))) return v;
     if (typeof v !== "number" || !Number.isFinite(v)) throw Error("Неверное число");
     return v;
   };
