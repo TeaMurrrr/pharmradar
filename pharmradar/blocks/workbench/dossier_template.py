@@ -1,5 +1,6 @@
 """Пять кейсов досье по Word-образцу из папки examples."""
 
+from .clinical_display import clinical_materials
 from .console import day_label
 
 CASE_TITLES = (
@@ -283,6 +284,20 @@ def dossier_template(dossier):
             for item in evidence + selection.get("evidence", [])
             if str(item["source_id"]) in admitted_sources
         ]
+    clinical = clinical_materials(dossier.get("clinical_results", []))
+    evidence.extend(clinical)
+    cases[2]["paragraphs"].append(
+        f"Извлечённых измерений: {len(clinical)}. "
+        + (
+            "Группы, знаменатели, схемы и кандидаты критериев приведены "
+            "в материалах исследований. Это не подтверждённое сравнение "
+            "эффективности и не решение о допуске препарата."
+            if clinical
+            else "В загруженных материалах нет структурированных измерений. "
+            "Это не доказывает отсутствие клинического эффекта; "
+            "нужна проверка публикаций и доступности источников."
+        )
+    )
     sources = []
     source_ids = set()
     for material in dossier.get("materials", []) + (
