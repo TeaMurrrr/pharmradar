@@ -158,7 +158,7 @@ class SelectionTests(unittest.TestCase):
                 assessor=assessor,
                 evaluated_on="2025-06-30",
             )
-            self.assertTrue(loader.called)
+            self.assertFalse(loader.called)
             self.assertEqual(result["rows"][0]["status"], "review")
             with closing(connect(path)) as db:
                 self.assertEqual(before, "\n".join(db.iterdump()))

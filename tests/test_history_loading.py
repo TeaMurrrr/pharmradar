@@ -79,7 +79,7 @@ class HistoryLoadingTests(unittest.TestCase):
         self.assertIs(results[0][1], report)
         self.assertEqual(metrics, {"requests": 0, "cache_hits": 1})
 
-    def test_old_approval_filters_only_known_other_disease_trials(self):
+    def test_only_selected_disease_trials_are_loaded(self):
         approval = {
             "kind": "registration",
             "type_label": "Одобрение FDA",
@@ -90,13 +90,13 @@ class HistoryLoadingTests(unittest.TestCase):
         unknown = {"kind": "trial", "disease_ids": []}
         records = [approval, relevant, other, unknown]
         kept, count = focused_history(records, {1}, "2026-12-02")
-        self.assertEqual(kept, [approval, relevant, unknown])
-        self.assertEqual(count, 1)
+        self.assertEqual(kept, [approval, relevant])
+        self.assertEqual(count, 2)
         self.assertEqual(
-            focused_history(records, set(), "2026-12-02")[0], records
+            focused_history(records, set(), "2026-12-02")[0], [approval]
         )
         approval["type_label"] = "Предварительное одобрение FDA"
-        self.assertEqual(focused_history(records, {1}, "2026-12-02")[1], 0)
+        self.assertEqual(focused_history(records, {1}, "2026-12-02")[1], 2)
 
     def test_planned_or_incomplete_endpoints_do_not_stop_search(self):
         study = {
@@ -151,3 +151,56 @@ class HistoryLoadingTests(unittest.TestCase):
             "denoms"
         ] = []
         self.assertFalse(sufficiently_described(study))
+
+    def test_late_phase_suppresses_early_only_for_same_disease(self):
+        def trial(phase, disease):
+            return {
+                "kind": "trial",
+                "type_label": "КИ · " + phase,
+                "disease_ids": [disease],
+            }
+
+        early = trial("PHASE1/PHASE2", 1)
+        late = trial("PHASE3", 1)
+        foreign = trial("PHASE4", 2)
+        kept, count = focused_history([early, foreign], {1}, "2026-12-02")
+        self.assertEqual(kept, [early])
+        kept, count = focused_history(
+            [early, late, foreign], {1}, "2026-12-02"
+        )
+        self.assertEqual(kept, [late])
+        self.assertEqual(count, 2)
+
+    def test_registration_must_match_indication_to_suppress_early(self):
+        early = {"kind": "trial", "type_label": "PHASE2", "disease_ids": [1]}
+        approval = {
+            "kind": "registration",
+            "type_label": "Одобрение FDA",
+            "disease_ids": [2],
+        }
+        self.assertIn(
+            early, focused_history([approval, early], {1}, "2026-12-02")[0]
+        )
+        approval["disease_ids"] = [1]
+        self.assertEqual(
+            focused_history([approval, early], {1}, "2026-12-02")[0],
+            [approval],
+        )
+
+    def test_priority_registration_then_late_phase_even_if_older(self):
+        def entry(key, kind, phase, published):
+            record, loader = self.entry(key, str(key), None)
+            record.update(kind=kind, type_label=phase)
+            record["proof"]["published"] = published
+            return record, loader
+
+        entries = [
+            entry(1, "trial", "PHASE1", "2026-12-01"),
+            entry(2, "trial", "PHASE3", "2024-01-01"),
+            entry(3, "registration", "", "2020-01-01"),
+            entry(4, "trial", "PHASE4", "2023-01-01"),
+        ]
+        self.assertEqual(
+            [r["proof"]["id"] for r, _ in prepared_entries(entries)],
+            [3, 4, 2, 1],
+        )

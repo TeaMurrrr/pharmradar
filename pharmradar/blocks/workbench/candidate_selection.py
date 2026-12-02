@@ -1,6 +1,7 @@
 """Отбор препаратов среза и чтение их истории по запросу досье."""
 
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import date
@@ -63,7 +64,7 @@ def prepared_entries(entries):
     entries = sorted(
         entries,
         key=lambda e: (
-            e[0]["proof"].get("source") != "ClinicalTrials.gov",
+            event_rank(e[0]),
             e[0]["proof"].get("published")
             or e[0]["proof"].get("event_date")
             or "",
@@ -143,29 +144,38 @@ def loaded_entries(entries, cache, trials, progress, name, metrics):
                 yield result
 
 
-def focused_history(records, disease_ids, evaluated_on):
-    """Ограничить показания для давно одобренного препарата."""
-    threshold = str(int(evaluated_on[:4]) - 5) + evaluated_on[4:]
-    established = any(
-        r.get("kind") == "registration"
-        and r["proof"].get("source") == "Drugs@FDA"
-        and r.get("type_label") == "Одобрение FDA"
-        and (
-            r["proof"].get("published")
-            or r["proof"].get("event_date")
-            or "9999"
-        )
-        < threshold
-        for r in records
+def event_rank(record):
+    """Ранжировать регистрацию и опубликованную фазу по метаданным каталога."""
+    if record.get("kind") == "registration":
+        return 5
+    phases = re.findall(
+        r"PHASE\s*([1-4])", record.get("type_label", "").upper()
     )
-    if not established or not disease_ids:
-        return records, 0
-    retained = [
+    return max(map(int, phases), default=0)
+
+
+def focused_history(records, disease_ids, evaluated_on):
+    """Отобрать показание и предпочесть поздние фазы."""
+    relevant = [
         r
         for r in records
         if r.get("kind") != "trial"
-        or not r.get("disease_ids")
-        or set(r["disease_ids"]) & disease_ids
+        or bool(set(r.get("disease_ids", [])) & disease_ids)
+    ]
+    # Чужое показание не подтверждает зрелость выбранного применения.
+    mature = any(
+        (r.get("kind") == "trial" and event_rank(r) >= 3)
+        or (
+            r.get("kind") == "registration"
+            and set(r.get("disease_ids", [])) & disease_ids
+            and r.get("type_label") == "Одобрение FDA"
+        )
+        for r in relevant
+    )
+    retained = [
+        r
+        for r in relevant
+        if not (mature and r.get("kind") == "trial" and 0 < event_rank(r) < 3)
     ]
     return retained, len(records) - len(retained)
 
@@ -322,26 +332,58 @@ def select_candidates(
         with closing(connect(db_path, reader=True)) as db:
             db.execute("BEGIN")
             history, _ = history_inputs(db, names, evaluated_on)
+            # Для досье препарата берём показания исходных протоколов.
+            inferred_ids = set()
+            for report in reports:
+                for study in report["report"].get("studies", []):
+                    conditions = (
+                        study["protocolSection"]
+                        .get("conditionsModule", {})
+                        .get("conditions", [])
+                    )
+                    for condition in conditions:
+                        owner = card_id_for(db, "disease", condition)
+                        if owner:
+                            inferred_ids.add(owner)
         disease_ids = {
             c["id"]
             for c in inputs.get("scope_cards", [])
             if c["kind"] == "disease"
         }
+        disease_ids = disease_ids or inferred_ids
         records, filtered = focused_history(
             history["records"], disease_ids, evaluated_on
         )
+        rejected_trials = {
+            r["locator"].get("study_id")
+            for r in history["records"]
+            if r not in records and r.get("locator")
+        } - {r["locator"].get("study_id") for r in records if r.get("locator")}
         history["records"] = records
         metrics["filtered"] += filtered
         if filtered:
             scope_notes.append(
                 candidate["name"] + ": исключены исследования других "
-                f"показаний ({filtered}) по давнему одобрению FDA."
+                f"показаний, без привязки и ранних фаз ({filtered})."
             )
         bundle, seen, seen_trials, incomplete = [], set(), set(), False
         # Исходные материалы нужны даже при отсутствии карточки/точного
         # совпадения в индексе. Остальная история расширяет, а не заменяет их.
-        entries = [(e["record"], lambda _, e=e: e["report"]) for e in reports]
-        entries.extend(dossier_materials(history, loader, trial_loader))
+        entries = [
+            (e["record"], lambda _, e=e: e["report"])
+            for e in reports
+            if (e["record"]["locator"] or {}).get("study_id")
+            not in rejected_trials
+            or e["record"]["proof"].get("source") != "ClinicalTrials.gov"
+        ]
+        entries.extend(
+            (record, read)
+            for record, read in dossier_materials(
+                history, loader, trial_loader
+            )
+            if (record["locator"] or {}).get("study_id") not in rejected_trials
+            or record["proof"].get("source") != "ClinicalTrials.gov"
+        )
         metrics["records"] += len(entries)
         entries = prepared_entries(entries)
         metrics["grouped"] += len(entries)

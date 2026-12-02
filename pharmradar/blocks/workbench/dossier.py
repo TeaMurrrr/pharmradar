@@ -109,6 +109,13 @@ def dossier_inputs(
             ):
                 records[proof["id"]] = {
                     "proof": proof,
+                    "kind": event["kind"],
+                    "type_label": event["type_label"],
+                    "disease_ids": [
+                        c["id"]
+                        for c in event["cards"]
+                        if c["kind"] == "disease"
+                    ],
                     "diseases": sorted(
                         {
                             c["name"]
