@@ -114,9 +114,10 @@
     <h2 id="dossier-title">Составить досье</h2>
     <form id="dossier-form" class="card-form">
       <label for="dossier-kind">Объект досье</label>
-      <select id="dossier-kind"><option value="disease">Заболевание</option><option value="drug">Препарат</option></select>
-      <label for="dossier-query">Название или алиас</label>
-      <input id="dossier-query" type="search" maxlength="240" required>
+      <select id="dossier-kind"><option value="drug">По препарату</option><option value="disease">По заболеванию</option></select>
+      <label for="dossier-query" id="dossier-query-label">Название препарата или код разработки</label>
+      <input id="dossier-query" type="search" maxlength="240" placeholder="Например, ARV-766" required>
+      <p class="dossier-period-note">Период обнаружения событий. После выбора препарата укажите заболевание для досье.</p>
       <label for="dossier-since">С</label>
       <input id="dossier-since" type="text" placeholder="ДД/ММ/ГГГГ" required>
       <label for="dossier-through">По включительно</label>

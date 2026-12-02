@@ -194,14 +194,14 @@ async function requestDossier(card, params, progress) {
 }
 
 function dossierDraft(card, period = () => dateRange(sinceInput.value, throughInput.value), diseaseQuery = "") {
-  const panel = el("section");
-  const button = el("button", "Составить досье", "primary");
+  const panel = el("section", "", "dossier-builder");
+  const button = el("button", card.kind === "drug" ? "Выбрать показание" : "Составить досье", "primary");
   button.dataset.action = "dossier";
   button.type = "button";
   const status = el("p");
   status.setAttribute("role", "status");
   const content = el("div", "", "event-report");
-  const choices = el("div");
+  const choices = el("div", "", "dossier-indications");
   let indicationId = null;
   button.addEventListener("click", async () => {
     button.disabled = true;
@@ -212,24 +212,33 @@ function dossierDraft(card, period = () => dateRange(sinceInput.value, throughIn
         status.textContent = "Ищем показания в локальном каталоге…";
         const options = await cardRequest("/" + card.id + "/indications");
         choices.replaceChildren();
+        button.hidden = options.length > 0;
         for (const option of options) {
-          const group = el("section");
-          const choose = el("button", option.card.name, "outline");
+          const group = el("section", "", "dossier-indication");
+          group.append(el("h3", option.card.name));
+          const choose = el("button", "Выбрать показание", "outline");
           choose.type = "button";
           choose.addEventListener("click", () => {
             if (button.disabled) return;
             indicationId = option.card.id;
-            choices.replaceChildren(el("p", "Выбранное показание · " + option.card.name));
+            choices.replaceChildren(el("h3", card.name),
+              el("p", "Показание · " + option.card.name));
+            choices.classList.add("is-selected");
+            button.hidden = false;
+            button.textContent = "Составить досье";
             const change = el("button", "Изменить показание", "outline");
             change.type = "button";
             change.addEventListener("click", () => {
               if (button.disabled) return;
               indicationId = null;
+              choices.classList.remove("is-selected");
+              button.textContent = "Выбрать показание";
               content.replaceChildren();
               button.click();
             });
             choices.append(change);
-            button.click();
+            status.textContent = "Показание выбрано. Можно начать сборку.";
+            button.focus();
           });
           const evidence = el("details");
           evidence.append(el("summary", "Основания связи"));
@@ -245,9 +254,10 @@ function dossierDraft(card, period = () => dateRange(sinceInput.value, throughIn
               evidence.append(a);
             }
           }
-          group.append(choose, evidence);
+          group.append(el("p", "Связанных источников · " + option.evidence.length), choose, evidence);
           choices.append(group);
         }
+        if (!options.length) button.textContent = "Повторить поиск показаний";
         status.textContent = options.length
           ? "Выберите заболевание или его форму для досье."
           : "В локальном каталоге нет связанных показаний. Требуется уточнить данные.";
@@ -263,7 +273,7 @@ function dossierDraft(card, period = () => dateRange(sinceInput.value, throughIn
       button.disabled = false;
     }
   });
-  panel.append(button, status, choices, content);
+  panel.append(choices, status, button, content);
   return panel;
 }
 
@@ -412,6 +422,15 @@ function setupDossierMenu() {
     status.textContent = "";
   }
   form.addEventListener("input", invalidate);
+  $("dossier-kind").addEventListener("change", () => {
+    const drug = $("dossier-kind").value === "drug";
+    $("dossier-query-label").textContent = drug
+      ? "Название препарата или код разработки" : "Заболевание или его форма";
+    $("dossier-query").placeholder = drug ? "Например, ARV-766" : "Например, рак предстательной железы";
+    form.querySelector(".dossier-period-note").textContent = drug
+      ? "Период обнаружения событий. После выбора препарата укажите заболевание для досье."
+      : "Период обнаружения событий. Можно выбрать общее заболевание или отдельную форму.";
+  });
   dialog.addEventListener("close", invalidate);
   $("open-dossier").hidden = false;
   $("open-dossier").addEventListener("click", () => {
@@ -453,7 +472,7 @@ function setupDossierMenu() {
         variants.append(el("summary", "Выбрать отдельную форму"));
       }
       for (const card of cards) {
-        const choose = el("button", "Составить досье · " + card.name, "outline");
+        const choose = el("button", (kind === "drug" ? "Выбрать препарат · " : "Выбрать форму · ") + card.name, "outline");
         choose.type = "button";
         choose.addEventListener("click", () => select(card));
         if (kind === "disease") variants.append(choose);
@@ -463,7 +482,7 @@ function setupDossierMenu() {
         ? "Общее досье охватывает формы, найденные по названию и сохранённым алиасам."
         : "Выберите объект досье.") : "Карточка ещё не создана.";
       if (!cards.length) {
-        const create = el("button", "Создать карточку и составить досье", "primary");
+        const create = el("button", kind === "drug" ? "Создать карточку препарата" : "Создать карточку и составить досье", "primary");
         create.type = "button";
         create.addEventListener("click", async () => {
           create.disabled = true;

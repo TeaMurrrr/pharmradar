@@ -201,3 +201,13 @@ html[data-demo] .catalog-entry { display: none; }
 .dossier-document th { background: #196c59; color: white; }
 .dossier-document tbody tr:nth-child(even) { background: #edf5f2; }
 .dossier-document h4 { color: #196c59; margin-top: 1.6rem; }
+
+.dossier-period-note { grid-column: 1 / -1; color: var(--muted); margin: 0 0 .6rem; }
+.dossier-indications { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; margin: 1rem 0; }
+.dossier-indication { border: 1px solid var(--line); border-radius: .6rem; padding: 1rem; min-width: 0; }
+.dossier-indication h3 { margin-top: 0; overflow-wrap: anywhere; }
+.dossier-indication > button { width: 100%; }
+.dossier-indication details { margin-top: 1rem; }
+.dossier-indication details a { display: block; margin: .4rem 0; overflow-wrap: anywhere; }
+.dossier-indications.is-selected { display: block; border-left: 4px solid #196c59; padding: .2rem 1rem; background: #edf5f2; }
+.dossier-builder > [role="status"] { overflow-wrap: anywhere; }
