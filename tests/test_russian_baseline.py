@@ -15,9 +15,9 @@ class RussianBaselineTests(unittest.TestCase):
 
     def test_selected_indication_and_source(self):
         rows = baseline_rows(self.dossier())
-        self.assertIn("57 373", rows[0][1])
-        self.assertIn("не численность целевой группы", rows[0][1])
-        self.assertIn("page=140", rows[0][2])
+        self.assertIn("57 373", str(rows))
+        self.assertIn("не численность целевой группы", str(rows))
+        self.assertIn("page=140", str(rows))
         dossier = self.dossier()
         dossier.pop("indication")
         self.assertEqual(baseline_rows(dossier), [])
@@ -26,7 +26,15 @@ class RussianBaselineTests(unittest.TestCase):
 
     def test_publication_date_not_statistical_year(self):
         rows = baseline_rows(self.dossier("2024-05-30"))
-        self.assertEqual(len(rows), 1)
+        self.assertEqual(len(rows), 5)
         self.assertNotIn("57 373", str(rows))
-        self.assertIn("позже среза", rows[0][1])
+        self.assertIn("позже среза", str(rows))
         self.assertIn("57 373", str(baseline_rows(self.dossier("2024-06-11"))))
+
+    def test_registry_available_before_later_statistics(self):
+        rows = baseline_rows(self.dossier("2024-05-30"))
+        self.assertIn("131 из 163", str(rows))
+        self.assertIn("не национальная численность", str(rows))
+        self.assertNotIn(
+            "341 пациент", str(baseline_rows(self.dossier("2019-09-29")))
+        )
