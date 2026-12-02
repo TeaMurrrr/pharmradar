@@ -9,7 +9,10 @@ from urllib.parse import urlencode, urlsplit
 from pharmradar.blocks.evidence.outcomes import outcome_sections
 from pharmradar.blocks.evidence.populations import population_sections
 from pharmradar.blocks.evidence.publications import publication_evidence
-from pharmradar.blocks.evidence.regimens import regimen_sections
+from pharmradar.blocks.evidence.regimens import (
+    intervention_roles,
+    regimen_sections,
+)
 from pharmradar.blocks.identity.aliases import request_json
 from pharmradar.blocks.monitoring import russia
 from pharmradar.blocks.monitoring.adapters import (
@@ -106,6 +109,11 @@ def load_trial_context(record, download=fetch):
         ],
         "links": links,
         "studies": studies,
+        "intervention_roles": [
+            role
+            for study in studies
+            for role in intervention_roles(study["protocolSection"])
+        ],
     }
 
 
@@ -292,6 +300,11 @@ def load_report(record, download=fetch):
         "sections": [{"title": t, "text": v} for t, v in sections if v],
         "links": links,
         "studies": studies,
+        "intervention_roles": [
+            role
+            for study in studies
+            for role in intervention_roles(study["protocolSection"])
+        ],
     }
 
 

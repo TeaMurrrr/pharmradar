@@ -243,8 +243,30 @@ function dossierDraft(card, period = () => dateRange(sinceInput.value, throughIn
           const evidence = el("details");
           evidence.append(el("summary", "Основания связи"));
           for (const proof of option.evidence) {
-            evidence.append(el("p", proof.source + " · " +
+            evidence.append(el("p", (proof.kind_label || "Основание") + " · " + (proof.event_label || proof.source) + " · " + (proof.country || "") + " · " +
               (proof.published || proof.event_date || "Дата неизвестна") + " · " + proof.basis));
+            const verify = el("button", "Проверить подробности источника", "outline");
+            verify.type = "button";
+            const verification = el("p");
+            verify.addEventListener("click", async () => {
+              verify.disabled = true;
+              verification.textContent = "Загружаем подробности источника…";
+              try {
+                const response = await fetch("/api/records/" + proof.id + "/report", {cache:"no-store"});
+                const report = await response.json();
+                if (!response.ok) throw Error(report.error);
+                const names = [card.name, ...(card.aliases || [])].map(n => n.normalize("NFKC").toLowerCase());
+                const roles = (report.intervention_roles || []).filter(r => names.includes(r.name.normalize("NFKC").toLowerCase()));
+                verification.textContent = roles.length
+                  ? roles.map(r => r.role + " · " + r.groups.join(", ") + " · актуальная версия " + (r.version_date || "дата неизвестна") + " · " + r.path).join("\n")
+                  : "Роль или показание не подтверждены структурированными данными. Откройте первоисточник.";
+              } catch (error) {
+                verification.textContent = error.message || "Источник недоступен.";
+              } finally {
+                verify.disabled = false;
+              }
+            });
+            evidence.append(verify, verification);
             for (const link of proof.links || []) {
               if (!/^https?:\/\//i.test(link.url)) continue;
               const a = el("a", link.title || "Источник");

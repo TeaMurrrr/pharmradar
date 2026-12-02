@@ -64,3 +64,38 @@ def intervention_lines(intervention, index):
     else:
         lines.append("Описание дозы и режима в поле description отсутствует.")
     return lines
+
+
+def intervention_roles(protocol):
+    """Определить роль вмешательства по явным связям групп протокола."""
+    module = protocol.get("armsInterventionsModule", {})
+    arms = {a.get("label"): a.get("type") for a in module.get("armGroups", [])}
+    result = []
+    for index, drug in enumerate(module.get("interventions", [])):
+        groups = drug.get("armGroupLabels", [])
+        types = {arms.get(label) for label in groups}
+        if types == {"EXPERIMENTAL"}:
+            role = "Вмешательство экспериментальной группы"
+        elif types == {"ACTIVE_COMPARATOR"}:
+            role = "Активный контроль"
+        elif types == {"PLACEBO_COMPARATOR"}:
+            role = "Контрольная группа плацебо"
+        elif len(types - {None}) > 1:
+            role = "Компонент нескольких типов групп, нужна проверка схемы"
+        else:
+            role = "Роль требует проверки по схеме исследования"
+        result.append(
+            {
+                "name": drug.get("name", ""),
+                "role": role,
+                "groups": groups,
+                "path": (
+                    "protocolSection.armsInterventionsModule."
+                    f"interventions[{index}]"
+                ),
+                "version_date": protocol.get("statusModule", {})
+                .get("lastUpdatePostDateStruct", {})
+                .get("date"),
+            }
+        )
+    return result

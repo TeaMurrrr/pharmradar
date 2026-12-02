@@ -1,6 +1,6 @@
 """Локальные показания препарата и основания связи."""
 
-from pharmradar.blocks.monitoring.catalog import search
+from pharmradar.blocks.monitoring.catalog import report_locator, search
 
 from .cards import cards_by_event, get_card
 
@@ -32,10 +32,29 @@ def drug_indications(db, card_id):
                     },
                 )
                 proof = proofs[version]
+                locator = report_locator(db, version) or {}
+                kind = locator.get("kind")
+                if kind == "trial":
+                    label = "Исследование"
+                    basis = (
+                        "Препарат и заболевание связаны с исследованием. "
+                        "Показание и роль требуют проверки по группам."
+                    )
+                elif kind == "registration":
+                    label = "Регистрационное событие"
+                    basis = (
+                        "Есть регистрационное событие по препарату. "
+                        "Показание и территория требуют проверки по документу."
+                    )
+                else:
+                    label = "Совместное упоминание"
+                    basis = "Показание и роль препарата требуют проверки."
                 item["evidence"][version] = {
                     **proof,
-                    "basis": "Совместная запись в источнике. "
-                    "Показание и роль препарата требуют проверки.",
+                    "basis": basis,
+                    "kind_label": label,
+                    "event_label": locator.get("type_label", ""),
+                    "country": locator.get("country"),
                 }
         offset += len(page["items"])
         if offset >= page["total"]:

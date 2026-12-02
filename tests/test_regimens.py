@@ -89,3 +89,33 @@ class RegimenTests(unittest.TestCase):
 
     def test_absent_regimen_is_explicit(self):
         self.assertIn("нет описаний", regimen_sections({})[0][1])
+
+
+class InterventionRoleTests(unittest.TestCase):
+    def test_role_uses_exact_groups_and_keeps_background_ambiguous(self):
+        from pharmradar.blocks.evidence.regimens import intervention_roles
+
+        roles = intervention_roles(
+            {
+                "armsInterventionsModule": {
+                    "armGroups": [
+                        {"label": "Treatment", "type": "EXPERIMENTAL"},
+                        {"label": "Control", "type": "ACTIVE_COMPARATOR"},
+                    ],
+                    "interventions": [
+                        {"name": "New", "armGroupLabels": ["Treatment"]},
+                        {"name": "Known", "armGroupLabels": ["Control"]},
+                        {
+                            "name": "Shared",
+                            "armGroupLabels": ["Treatment", "Control"],
+                        },
+                        {"name": "Unknown", "armGroupLabels": ["Other"]},
+                    ],
+                }
+            }
+        )
+        self.assertIn("экспериментальной", roles[0]["role"])
+        self.assertEqual(roles[1]["role"], "Активный контроль")
+        self.assertIn("нескольких типов", roles[2]["role"])
+        self.assertIn("требует проверки", roles[3]["role"])
+        self.assertIn("interventions[1]", roles[1]["path"])
