@@ -1,5 +1,7 @@
 """Представление исходов одной открытой версии ClinicalTrials.gov."""
 
+from .applicability import result_context
+
 
 def outcome_sections(study):
     """Вернуть опубликованные измерения с группой и координатой в JSON."""
@@ -131,7 +133,13 @@ def outcome_rows(study):
                     "group_link_status": "results_group"
                     if group
                     else "unknown",
-                    "regimen": None,
+                    **result_context(
+                        protocol,
+                        group,
+                        measure.get("populationDescription"),
+                        cls.get("title"),
+                        category.get("title"),
+                    ),
                     "population": measure.get("populationDescription"),
                     "class": cls.get("title"),
                     "category": category.get("title"),

@@ -3,6 +3,7 @@
 import re
 from http.client import HTTPException
 
+from pharmradar.blocks.evidence.applicability import selected_application
 from pharmradar.blocks.identity.cards import (
     cards_by_event,
     get_card,
@@ -230,7 +231,15 @@ def build_dossier(
                     row.get("version_date") or str(proof["id"]),
                 )
                 result = clinical_results.setdefault(
-                    key, {**row, "source_id": proof["id"], "source_ids": []}
+                    key,
+                    {
+                        **row,
+                        **selected_application(
+                            row, inputs["card"], inputs.get("indication")
+                        ),
+                        "source_id": proof["id"],
+                        "source_ids": [],
+                    },
                 )
                 if proof["id"] not in result["source_ids"]:
                     result["source_ids"].append(proof["id"])
