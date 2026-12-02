@@ -2,6 +2,8 @@
 
 import re
 
+from .criteria import extract_criteria
+
 
 def normalized(value):
     """Привести регистр и пробелы без смыслового расширения названия."""
@@ -59,7 +61,9 @@ def component_matches(module, group):
     return matches, evidence
 
 
-def result_context(protocol, group, population, class_title, category):
+def result_context(
+    protocol, group, population, class_title, category, *, source_paths=None
+):
     """Сопоставить группу по единственному точному названию протокола."""
     module = protocol.get("armsInterventionsModule", {})
     title = normalized(group.get("title"))
@@ -84,15 +88,47 @@ def result_context(protocol, group, population, class_title, category):
         scope = "main_population"
     else:
         scope = "unknown"
+    paths = source_paths or {}
+    criteria = extract_criteria(
+        [
+            {
+                "text": protocol.get("eligibilityModule", {}).get(
+                    "eligibilityCriteria"
+                ),
+                "scope": "protocol",
+                "path": (
+                    "protocolSection.eligibilityModule.eligibilityCriteria"
+                ),
+            },
+            {
+                "text": group.get("description"),
+                "scope": "result_group",
+                "path": paths.get("group"),
+            },
+            {
+                "text": population,
+                "scope": "analysis_population",
+                "path": paths.get("population"),
+            },
+            {
+                "text": class_title,
+                "scope": "result_class",
+                "path": paths.get("class"),
+            },
+            {
+                "text": category,
+                "scope": "result_category",
+                "path": paths.get("category"),
+            },
+        ]
+    )
     result = {
         "regimen": None,
         "regimen_link_evidence": component_evidence,
         "analysis_scope": scope,
         "analysis_scope_basis": text,
         "unverified_criteria": ["stage", "line", "biomarker"],
-        "stage": None,
-        "line": None,
-        "biomarker": None,
+        **criteria,
         "population_criteria": protocol.get("eligibilityModule", {}).get(
             "eligibilityCriteria"
         ),

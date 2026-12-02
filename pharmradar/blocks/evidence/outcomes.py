@@ -139,6 +139,23 @@ def outcome_rows(study):
                         measure.get("populationDescription"),
                         cls.get("title"),
                         category.get("title"),
+                        source_paths={
+                            "group": next(
+                                (
+                                    f"{base}.groups[{gi}].description"
+                                    for gi, g in enumerate(
+                                        measure.get("groups", [])
+                                    )
+                                    if g.get("id") == group_id
+                                ),
+                                None,
+                            ),
+                            "population": f"{base}.populationDescription",
+                            "class": f"{base}.classes[{ci}].title",
+                            "category": (
+                                f"{base}.classes[{ci}].categories[{ki}].title"
+                            ),
+                        },
                     ),
                     "population": measure.get("populationDescription"),
                     "class": cls.get("title"),
