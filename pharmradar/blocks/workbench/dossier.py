@@ -11,6 +11,8 @@ from pharmradar.blocks.monitoring.adapters import (
 from pharmradar.blocks.monitoring.catalog import report_locator, search
 from pharmradar.blocks.monitoring.records import day
 
+from .dossier_template import dossier_template
+
 
 def dossier_sources(db, card_id, since="", through="", offset=0):
     """Вернуть страницу событий препарата и версии источников за период."""
@@ -215,6 +217,7 @@ def build_dossier(inputs, loader, *, trial_loader=None, summarizer=None):
                     "недоступны. Загруженные материалы показаны ниже."
                 ),
             }
+    dossier["report"] = dossier_template(dossier)
     return dossier
 
 

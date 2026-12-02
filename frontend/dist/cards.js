@@ -167,70 +167,7 @@ function dossierDraft(card, period = () => dateRange(sinceInput.value, throughIn
       if (!bounds.since || !bounds.through) throw Error("Задайте период «С» и «По» в поиске событий.");
       status.textContent = "Собираем досье и загружаем материалы источников…";
       const data = await cardRequest("/" + card.id + "/dossier", {...bounds, disease_query: diseaseQuery});
-      content.replaceChildren(el("h3", "Черновик досье · " + data.card.name),
-        el("p", displayDay(data.since) + " – " + displayDay(data.through)),
-        el("p", data.note));
-      if (diseaseQuery) {
-        const scope = el("details");
-        scope.append(el("summary", "Включённые формы · " + data.scope_cards.length));
-        for (const member of data.scope_cards) scope.append(el("p", member.name));
-        content.append(scope);
-      }
-      if (data.summary) {
-        content.append(el("p", data.summary.message));
-        const scheme = data.summary.scheme;
-        if (scheme) {
-          content.append(el("h4", "Сводная схема лечения"), el("p", scheme.text),
-            el("h4", "Критерии целевых пациентов"), el("p", scheme.population),
-            el("p", scheme.limitations), el("p", "Источник: " + scheme.source));
-          if (scheme.source_ids.length) content.append(el("p", "Материалы: " + scheme.source_ids.join(", ")));
-        }
-        const cohort = data.summary.russian_cohort;
-        if (cohort) {
-          const measures = {eligible_patients:"Подходящие пациенты", incidence:"Новые случаи за год",
-            prevalence:"Распространённость", unknown:"Вид численности не установлен"};
-          content.append(el("h4", "Когорта пациентов в России"), el("p", cohort.description),
-            el("p", "Численность по Qwen: " + (cohort.count === null ? "не установлена" : cohort.count.toLocaleString("ru-RU"))
-              + (cohort.year ? " · " + cohort.year + " год" : "")),
-            el("p", measures[cohort.measure]),
-            el("p", cohort.reference_note), el("p", cohort.limitations),
-            el("p", "Источник: Qwen. Российская численность требует проверки."));
-          if (cohort.population_match === "broader") {
-            content.append(el("p", "Указанная численность относится к более широкой популяции."));
-          }
-        }
-      }
-      for (const [index, section] of data.sections.entries()) {
-        let target = content;
-        if (index < 2) {
-          target = el("details");
-          target.append(el("summary", index === 0 ? "Критерии пациентов в исследованиях" : "Схемы в исследованиях"));
-          content.append(target);
-        } else {
-          target.append(el("h4", section.title));
-        }
-        for (const item of section.items) {
-          if (item.diseases?.length) target.append(el("p", item.diseases.join(", ")));
-          target.append(el("p", item.title + " · источник " + item.source_id),
-            el("p", item.text));
-        }
-        target.append(el("p", section.gap));
-      }
-      content.append(el("h4", "Источники"));
-      for (const material of data.materials) {
-        const proof = material.proof;
-        content.append(el("p", proof.id + " · " + proof.source + " · "
-          + (displayDay(proof.published) || "Дата публикации не указана")));
-        if (proof.linked_versions?.length) {
-          content.append(el("p", "Связанные записи каталога: " + proof.linked_versions.join(", ")));
-        }
-        if (material.message) content.append(el("p", material.message));
-        for (const link of material.links || proof.links) {
-          const a = el("a", link.title);
-          a.href = link.url;
-          content.append(a, el("br"));
-        }
-      }
+      content.replaceChildren(dossierReport(data));
       status.textContent = "Черновик готов · событий " + data.event_count;
     } catch (error) {
       status.textContent = error.message;
@@ -239,6 +176,88 @@ function dossierDraft(card, period = () => dateRange(sinceInput.value, throughIn
     }
   });
   panel.append(button, status, content);
+  return panel;
+}
+
+function dossierReport(data) {
+  const panel = el("article", "", "dossier-document");
+  const report = data.report;
+  if (!report) throw Error("Обновите локальный сервер для отчёта по Word-шаблону.");
+  panel.append(el("h3", report.title), el("p", report.period),
+    el("p", report.message), el("p", report.note));
+  const download = el("button", "Скачать Word", "outline");
+  download.type = "button";
+  const downloadStatus = el("p");
+  downloadStatus.setAttribute("role", "status");
+  download.addEventListener("click", async () => {
+    download.disabled = true;
+    try {
+      const response = await fetch("/api/dossier/export", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(report)
+      });
+      if (!response.ok) {
+        const error = await response.json();
+        throw Error(error.error || "Не удалось создать Word-файл");
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const a = el("a");
+      a.href = url;
+      a.download = "pharmradar-dossier.docx";
+      panel.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadStatus.textContent = "Word-файл подготовлен.";
+    } catch (error) {
+      downloadStatus.textContent = error.message;
+    } finally {
+      download.disabled = false;
+    }
+  });
+  panel.append(download, downloadStatus);
+  for (const [index, section] of report.cases.entries()) {
+    panel.append(el("h4", (index + 1) + ". " + section.title));
+    for (const text of section.paragraphs) panel.append(el("p", text));
+    const wrapper = el("div", "", "dossier-table");
+    const table = el("table");
+    const head = el("thead"), row = el("tr");
+    for (const label of section.headers) {
+      const th = el("th", label);
+      th.scope = "col";
+      row.append(th);
+    }
+    head.append(row);
+    const body = el("tbody");
+    for (const values of section.rows) {
+      const tr = el("tr");
+      for (const value of values) tr.append(el("td", value));
+      body.append(tr);
+    }
+    table.append(head, body);
+    wrapper.append(table);
+    panel.append(wrapper);
+    if (index === 2) {
+      const evidence = el("details");
+      evidence.append(el("summary", "Материалы исследований"));
+      for (const item of report.evidence) {
+        evidence.append(el("h4", item.title + " · источник " + item.source_id),
+          el("p", item.text));
+      }
+      panel.append(evidence);
+    }
+  }
+  panel.append(el("h4", "Материалы и ссылки"));
+  if (!report.sources.length) panel.append(el("p", "Материалы источников не загружены."));
+  for (const source of report.sources) {
+    panel.append(el("p", source.id + " · " + source.name));
+    if (source.status === "unavailable") panel.append(el("p", "Материал недоступен."));
+    for (const link of source.links) {
+      const a = el("a", link.title);
+      a.href = link.url;
+      panel.append(a, el("br"));
+    }
+  }
   return panel;
 }
 

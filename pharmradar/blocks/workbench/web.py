@@ -34,6 +34,7 @@ from pharmradar.database import ROOT, connect
 
 from .dossier import build_dossier, dossier_inputs, dossier_sources
 from .reports import load_report, load_trial_context, summarize_report
+from .word_dossier import word_dossier
 
 STATIC = ROOT / "frontend" / "dist"
 REFRESH_INTERVAL = 24 * 60 * 60
@@ -79,6 +80,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/import",
                 "/api/cards",
                 "/api/search/aliases",
+                "/api/dossier/export",
             )
             and not summary
             and not operation
@@ -100,13 +102,24 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"error": "Ожидается JSON"}, 415)
         try:
             size = int(self.headers.get("Content-Length", 0))
-            limit = 5_000_000 if self.path == "/api/import" else 16_384
+            limit = (
+                5_000_000
+                if self.path in ("/api/import", "/api/dossier/export")
+                else 16_384
+            )
             if not 0 < size <= limit:
                 raise ValueError("Некорректный размер запроса")
             body = self.rfile.read(size)
             if self.path == "/api/import":
                 return self.import_metadata(body)
             params = json.loads(body)
+            if self.path == "/api/dossier/export":
+                return self.send_body(
+                    word_dossier(params),
+                    "application/vnd.openxmlformats-officedocument."
+                    "wordprocessingml.document",
+                    attachment="pharmradar-dossier.docx",
+                )
             if self.path == "/api/search/aliases":
                 return self.search_aliases(params)
             if operation and operation[2] == "dossier":

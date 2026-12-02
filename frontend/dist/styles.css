@@ -193,3 +193,11 @@ html[data-demo] .catalog-entry { display: none; }
   border: 1px solid var(--line); border-radius: .4rem; padding: .5rem;
 }
 .alias-option { display: flex; gap: .5rem; align-items: baseline; }
+
+#dossier, #cards { width: min(60rem, 92vw); max-width: 92vw; max-height: 88vh; }
+.dossier-table { overflow-x: auto; margin: .8rem 0 1.2rem; }
+.dossier-document table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.dossier-document th, .dossier-document td { border: 1px solid var(--line); padding: .6rem; text-align: left; vertical-align: top; }
+.dossier-document th { background: #196c59; color: white; }
+.dossier-document tbody tr:nth-child(even) { background: #edf5f2; }
+.dossier-document h4 { color: #196c59; margin-top: 1.6rem; }
