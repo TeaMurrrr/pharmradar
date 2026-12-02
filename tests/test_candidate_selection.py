@@ -266,3 +266,14 @@ class SelectionTests(unittest.TestCase):
             registry_gate(candidate, [control], False)["rule"], "F2"
         )
         self.assertIsNone(registry_gate(candidate, [control, mature], False))
+
+    def test_reviewed_result_precedes_empty_registry(self):
+        registry = {"outcomes": False, "control_only": False, "alert": False}
+        item = {"id": "trial", "registry": registry, "phases": ["PHASE2"]}
+        candidate = {"name": "A"}
+        registry["reviews"] = [{"text": "Результат подгруппы"}]
+        row = registry_gate(candidate, [item], False)
+        self.assertEqual((row["status"], row["rule"]), ("review", "P1"))
+        self.assertIn("Результат подгруппы", row["reason"])
+        registry["outcomes"] = True
+        self.assertIsNone(registry_gate(candidate, [item], False))

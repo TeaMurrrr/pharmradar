@@ -240,6 +240,17 @@ def registry_gate(candidate, materials, incomplete):
         return None
     elif any(m["registry"]["alert"] for m in materials):
         return None
+    elif any(m["registry"].get("reviews") for m in materials):
+        if any(m["registry"]["outcomes"] for m in materials):
+            return None
+        reviews = [
+            r for m in materials for r in m["registry"].get("reviews", [])
+        ]
+        status, rule = "review", "P1"
+        reason = (
+            "Проверить применимость опубликованного результата. "
+            + " ".join(dict.fromkeys(r["text"] for r in reviews))
+        )
     elif all(m["registry"]["control_only"] for m in materials):
         status, rule, reason = "exclude", "F2", "Только активный контроль"
     elif all(

@@ -10,6 +10,34 @@ REFERENCE_TYPES = {
 }
 
 
+ASCO_5011 = "https://www.asco.org/abstracts-presentations/234518"
+JCO_5011 = "https://ascopubs.org/doi/10.1200/JCO.2024.42.16_suppl.5011"
+
+REVIEWED_RESULTS = {
+    "NCT05067140": [
+        {
+            "drug": "ARV-766",
+            "available": "2024-05-30",
+            "population": "Мутации AR LBD, оцениваемый ПСА",
+            "title": "Историческая сверка · ARV-766 · 30/05/2024",
+            "text": (
+                "Тезисы ASCO 5011 и публикация в приложении JCO описывают "
+                "один анализ на 15/12/2023. Из 103 получавших ARV-766 "
+                "у 30 выявили мутации AR LBD. Среди 28 пациентов этой "
+                "подгруппы с оцениваемым ПСА у 14 снижение составило "
+                "не менее 50% (PSA50). Основание сверки — одна когорта, "
+                "исход и дата анализа в тезисах 5011, раздел Results. "
+                "Обе ссылки подтверждают один результат."
+            ),
+            "links": {
+                ASCO_5011: "ASCO · тезисы 5011",
+                JCO_5011: "JCO · те же тезисы в приложении журнала",
+            },
+        }
+    ]
+}
+
+
 def publication_evidence(protocol):
     """Вернуть библиографию протокола и ссылки для проверки в PubMed."""
     nct = protocol["identificationModule"]["nctId"]
@@ -37,25 +65,9 @@ def publication_evidence(protocol):
 
     # Две страницы тезисов описывают один срез. Подтверждение относится
     # только к указанной группе и исходу, а не ко всем результатам NCT.
-    if nct == "NCT05067140":
-        sections.append(
-            (
-                "Историческая сверка · ARV-766 · 30/05/2024",
-                "Тезисы ASCO 5011 и публикация в приложении JCO описывают "
-                "один анализ на 15/12/2023. Из 103 получавших ARV-766 "
-                "у 30 выявили мутации AR LBD. Среди 28 пациентов этой "
-                "подгруппы с оцениваемым ПСА у 14 снижение составило "
-                "не менее 50% (PSA50). Основание сверки — одна когорта, "
-                "исход и дата анализа в тезисах 5011, раздел Results. "
-                "Обе ссылки подтверждают один результат.",
-            )
-        )
-        links["https://www.asco.org/abstracts-presentations/234518"] = (
-            "ASCO · тезисы 5011"
-        )
-        links["https://ascopubs.org/doi/10.1200/JCO.2024.42.16_suppl.5011"] = (
-            "JCO · те же тезисы в приложении журнала"
-        )
+    for review in REVIEWED_RESULTS.get(nct, ()):
+        sections.append((review["title"], review["text"]))
+        links.update(review["links"])
     return sections, [
         {"title": title, "url": url} for url, title in links.items()
     ]

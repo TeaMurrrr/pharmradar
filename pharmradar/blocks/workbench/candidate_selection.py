@@ -5,6 +5,7 @@ from contextlib import closing
 from datetime import date
 from http.client import HTTPException
 
+from pharmradar.blocks.evidence.publications import REVIEWED_RESULTS
 from pharmradar.blocks.evidence.selection import (
     assess,
     decide,
@@ -188,6 +189,15 @@ def select_candidates(
                     registry = registry_signals(
                         matched[0], {n.casefold() for n in names}
                     )
+                    registry["reviews"] = [
+                        review
+                        for review in REVIEWED_RESULTS.get(
+                            protocol["identificationModule"]["nctId"], ()
+                        )
+                        if review["available"] <= evaluated_on
+                        and normalize(review["drug"])
+                        in {normalize(n) for n in names}
+                    ]
                     # Адреса центров и контакты не нужны для оценки.
                     clinical = {
                         k: protocol[k]
@@ -204,6 +214,7 @@ def select_candidates(
                     }
                     text = json.dumps(
                         {
+                            "reviewed_publications": registry["reviews"],
                             "resultsSection": matched[0].get(
                                 "resultsSection", {}
                             ),
