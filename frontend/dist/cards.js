@@ -573,6 +573,17 @@ if (local) {
 function cohortEditor(data, panel) {
   const box = el("details");
   box.append(el("summary", "Рассчитать российскую когорту"));
+  const draftKey = cohortDraftKey(data);
+  let draftMessage = "";
+  if (!data.cohortScenario && draftKey) {
+    try {
+      const raw = localStorage.getItem(draftKey);
+      if (raw) {
+        data.cohortScenario = cohortDraft(JSON.parse(raw));
+        draftMessage = "Восстановлен черновик ввода. Проверьте источники и пересчитайте: сохранённые значения ещё не включены в отчёт.";
+      }
+    } catch (_) { draftMessage = "Не удалось прочитать сохранённый черновик."; }
+  }
   const form = el("form");
   function field(parent, title, type = "text") {
     const label = el("label", title);
@@ -612,7 +623,16 @@ function cohortEditor(data, panel) {
   const reviewed = field(form, "Подтверждаю сверку источников, знаменателей и применимости долей", "checkbox");
   const submit = el("button", "Пересчитать и включить в Word"); submit.type = "submit";
   const status = el("p"); status.setAttribute("role", "status");
-  form.append(submit, status);
+  status.textContent = draftMessage || data.cohortDraftMessage || "";
+  const forget = el("button", "Удалить сохранённый черновик");
+  forget.type = "button";
+  forget.addEventListener("click", () => {
+    try {
+      if (draftKey) localStorage.removeItem(draftKey);
+      status.textContent = "Сохранённый черновик удалён. Открытый расчёт сохранён до закрытия страницы.";
+    } catch (_) { status.textContent = "Не удалось удалить черновик."; }
+  });
+  form.append(submit, forget, status);
   form.addEventListener("submit", async event => {
     event.preventDefault(); submit.disabled = true;
     try {
@@ -626,6 +646,10 @@ function cohortEditor(data, panel) {
       const result = await response.json();
       if (!response.ok) throw Error(result.error || "Ошибка расчёта");
       data.cohortScenario = scenario;
+      try {
+        if (draftKey) localStorage.setItem(draftKey, JSON.stringify(cohortDraft(scenario)));
+        data.cohortDraftMessage = draftKey ? "Ввод сохранён в этом браузере для выбранного препарата, показания и периода." : "Нет идентификатора карточки: ввод доступен только на этой странице.";
+      } catch (_) { data.cohortDraftMessage = "Расчёт выполнен, но браузер не сохранил черновик."; }
       const original = data.cohortOriginalRows || data.report.cases[0].rows;
       data.cohortOriginalRows = original;
       data.report.cases[0].rows = original.filter(r => r[0] !== "Расчёт целевой когорты").concat(result.rows);
@@ -646,4 +670,32 @@ function cohortEditor(data, panel) {
   }
   box.append(form);
   return box;
+}
+
+
+function cohortDraftKey(data) {
+  if (data.card?.id == null) return null;
+  return "pharmradar:cohort:v1:" + JSON.stringify([
+    data.card.kind, data.card.id, data.indication?.id ?? null,
+    data.since, data.through,
+    (data.scope_cards || []).map(c => String(c.id)).sort()
+  ]);
+}
+
+function cohortDraft(value) {
+  if (!value || typeof value !== "object" || !value.base ||
+      !Array.isArray(value.steps) || value.steps.length > 20) throw Error("Неверный черновик");
+  const text = v => {
+    if (typeof v !== "string" || v.length > 4000) throw Error("Неверное поле");
+    return v;
+  };
+  const number = v => {
+    if (typeof v !== "number" || !Number.isFinite(v)) throw Error("Неверное число");
+    return v;
+  };
+  const base = {population: text(value.base.population), count: number(value.base.count),
+    year: number(value.base.year), measure: text(value.base.measure), source: text(value.base.source)};
+  const steps = value.steps.map(s => ({population: text(s.population),
+    fraction: number(s.fraction), source: text(s.source)}));
+  return {base, steps};
 }

@@ -1,0 +1,20 @@
+// Проверка изоляции и белого списка сохранённого ввода без браузерного DOM.
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const code = fs.readFileSync('frontend/dist/cards.js', 'utf8');
+const context = vm.createContext({});
+vm.runInContext(code.slice(code.indexOf('function cohortDraftKey(')), context);
+const data = {card: {id: 1, kind: 'drug'}, indication: {id: 2}, since: '2024-01-01', through: '2024-02-01'};
+const key = context.cohortDraftKey(data);
+assert.notEqual(key, context.cohortDraftKey({...data, indication: {id: 3}}));
+assert.notEqual(key, context.cohortDraftKey({...data, through: '2024-03-01'}));
+assert.equal(context.cohortDraftKey({}), null);
+const draft = context.cohortDraft({base: {population: 'A', count: 0, year: 2024, measure: 'annual_flow', source: 'source', status: 'reviewed'}, steps: [{population: 'B', fraction: 0, source: 'ref', status: 'reviewed'}], report: 'private'});
+assert.equal(draft.base.count, 0);
+assert.equal(draft.base.status, undefined);
+assert.equal(draft.steps[0].status, undefined);
+assert.equal(draft.report, undefined);
+assert.throws(() => context.cohortDraft({base: {}, steps: Array(21).fill({})}));
+assert.throws(() => context.cohortDraft({base: {}, steps: []}));
+console.log('cohort draft checks passed');
