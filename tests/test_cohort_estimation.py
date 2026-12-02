@@ -67,3 +67,46 @@ class CohortEstimationTests(unittest.TestCase):
         self.assertIn("1000", rows[1][1])
         self.assertIn("fixture:", rows[1][2])
         self.assertEqual(rows[0][1], "100.0")
+
+    def test_cycles_and_blank_sources_block_estimate(self):
+        scenario = self.scenario()
+        scenario["steps"][1]["population"] = " a "
+        self.assertIsNone(estimate_cohort(scenario)["count"])
+        scenario = self.scenario()
+        scenario["base"]["source"] = "   "
+        self.assertIsNone(estimate_cohort(scenario)["count"])
+        scenario["base"]["population"] = []
+        with self.assertRaises(ValueError):
+            estimate_cohort(scenario)
+
+    def test_http_calculation_and_invalid_body(self):
+        import io
+        import json
+        from email.message import Message
+        from unittest.mock import Mock
+
+        from pharmradar.blocks.workbench.web import Handler
+
+        for body, expected in (
+            (self.scenario(), 200),
+            ({"base": {"population": []}}, 400),
+        ):
+            request = Mock()
+            request.path = "/api/cohort/estimate"
+            request.server.server_port = 8765
+            request.headers = Message()
+            payload = json.dumps(body).encode()
+            for key, value in {
+                "Host": "localhost:8765",
+                "Origin": "http://localhost:8765",
+                "Content-Type": "application/json",
+                "Content-Length": str(len(payload)),
+            }.items():
+                request.headers[key] = value
+            request.rfile = io.BytesIO(payload)
+            Handler.do_POST(request)
+            args = request.json.call_args.args
+            if expected == 200:
+                self.assertEqual(args[0]["rows"][0][1], "100.0")
+            else:
+                self.assertEqual(args[1], expected)

@@ -21,7 +21,22 @@ def estimate_cohort(scenario):
         or any(not isinstance(s, dict) for s in steps)
     ):
         raise ValueError("Неверные входы сценария")
-    steps = scenario.get("steps", [])
+    for item in [base, *steps]:
+        for field in (
+            "population",
+            "parent",
+            "source",
+            "measure",
+            "territory",
+            "status",
+            "unit",
+            "coverage",
+        ):
+            value = item.get(field)
+            if value is not None and (
+                not isinstance(value, str) or len(value) > 4000
+            ):
+                raise ValueError("Неверное текстовое поле: " + field)
     problems = []
     trace = []
     current = base.get("population")
@@ -30,8 +45,8 @@ def estimate_cohort(scenario):
     measure = base.get("measure")
     if (
         type(value) is not int
-        or value < 0
-        or not current
+        or not 0 <= value <= 10**10
+        or not (current or "").strip()
         or type(year) is not int
         or not 1900 <= year <= 2100
         or measure not in ("annual_flow", "point_prevalence")
@@ -43,11 +58,15 @@ def estimate_cohort(scenario):
         or base.get("coverage") != "national"
     ):
         problems.append("Нужна национальная численность пациентов РФ")
-    if base.get("status") != "reviewed" or not base.get("source"):
+    if (
+        base.get("status") != "reviewed"
+        or not (base.get("source") or "").strip()
+    ):
         problems.append("Исходная численность не сверена с источником")
     if not steps:
         problems.append("Не задана цепочка переходов к целевой группе")
     product = value if not problems else None
+    seen = {" ".join((current or "").casefold().split())}
     for step in steps:
         fraction = step.get("fraction")
         valid = (
@@ -67,10 +86,19 @@ def estimate_cohort(scenario):
             or step.get("territory") != "RU"
         ):
             issues.append("Несовместимы территория, год или вид численности")
-        if step.get("status") != "reviewed" or not step.get("source"):
+        if (
+            step.get("status") != "reviewed"
+            or not (step.get("source") or "").strip()
+        ):
             issues.append("Доля и её применимость не сверены")
         if not step.get("population") or step.get("population") == current:
             issues.append("Не задана отдельная целевая подгруппа")
+        normalized = " ".join(
+            (step.get("population") or "").casefold().split()
+        )
+        if not normalized or normalized in seen:
+            issues.append("Группа пуста или повторяется в цепочке")
+        seen.add(normalized)
         if issues:
             product = None
             problems.extend(f"{label}: {issue}" for issue in issues)
