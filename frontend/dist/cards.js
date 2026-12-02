@@ -309,7 +309,9 @@ function dossierReport(data) {
   download.type = "button";
   const downloadStatus = el("p");
   downloadStatus.setAttribute("role", "status");
+  let cohortDirty = false;
   download.addEventListener("click", async () => {
+    if (cohortDirty) return;
     download.disabled = true;
     try {
       const response = await fetch("/api/dossier/export", {
@@ -332,11 +334,15 @@ function dossierReport(data) {
     } catch (error) {
       downloadStatus.textContent = error.message;
     } finally {
-      download.disabled = false;
+      download.disabled = cohortDirty;
     }
   });
   panel.append(download, downloadStatus);
-  panel.append(cohortEditor(data, panel));
+  panel.append(cohortEditor(data, panel, () => {
+    cohortDirty = true;
+    download.disabled = true;
+    downloadStatus.textContent = "Сценарий изменён. Перед выгрузкой Word пересчитайте когорту.";
+  }));
   for (const [index, section] of report.cases.entries()) {
     panel.append(el("h4", (index + 1) + ". " + section.title));
     for (const text of section.paragraphs) panel.append(el("p", text));
@@ -570,7 +576,8 @@ if (local) {
 }
 
 
-function cohortEditor(data, panel) {
+function cohortEditor(data, panel, onDirty = () => {}) {
+  const revision = cohortRevision();
   const box = el("details");
   box.append(el("summary", "Рассчитать российскую когорту"));
   const draftKey = cohortDraftKey(data);
@@ -616,9 +623,17 @@ function cohortEditor(data, panel) {
     const fraction = field(group, "Доля от предыдущей группы (0–1)", "number");
     fraction.min = "0"; fraction.max = "1"; fraction.step = "any";
     const reference = field(group, "Источник и основание применимости доли");
-    fields.push({name, fraction, reference}); steps.append(group);
+    const remove = el("button", "Удалить переход"); remove.type = "button";
+    const entry = {name, fraction, reference, group};
+    remove.addEventListener("click", () => {
+      fields.splice(fields.indexOf(entry), 1); group.remove();
+      fields.forEach((f, i) => { f.group.querySelector("legend").textContent = "Переход " + (i + 1); });
+      changed();
+    });
+    group.append(remove);
+    fields.push(entry); steps.append(group);
   }
-  add.addEventListener("click", addStep); addStep();
+  add.addEventListener("click", () => { addStep(); changed(); }); addStep();
   form.append(steps, add);
   const reviewed = field(form, "Подтверждаю сверку источников, знаменателей и применимости долей", "checkbox");
   const submit = el("button", "Пересчитать и включить в Word"); submit.type = "submit";
@@ -632,9 +647,17 @@ function cohortEditor(data, panel) {
       status.textContent = "Сохранённый черновик удалён. Открытый расчёт сохранён до закрытия страницы.";
     } catch (_) { status.textContent = "Не удалось удалить черновик."; }
   });
+  function changed() {
+    revision.change(); reviewed.checked = false; onDirty();
+    status.textContent = "Входы изменены. Проверьте доли относительно предыдущей группы и повторите расчёт.";
+  }
+  form.addEventListener("input", event => {
+    if (event.target !== reviewed) changed();
+  });
   form.append(submit, forget, status);
   form.addEventListener("submit", async event => {
     event.preventDefault(); submit.disabled = true;
+    const requestRevision = revision.current();
     try {
       const common = {year: Number(year.value), measure: measure.value, territory: "RU", status: reviewed.checked ? "reviewed" : "unverified"};
       let parent = population.value.trim();
@@ -645,6 +668,7 @@ function cohortEditor(data, panel) {
       const response = await fetch("/api/cohort/estimate", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(scenario)});
       const result = await response.json();
       if (!response.ok) throw Error(result.error || "Ошибка расчёта");
+      if (!revision.accepts(requestRevision)) throw Error("Входы изменились во время расчёта. Повторите пересчёт.");
       data.cohortScenario = scenario;
       try {
         if (draftKey) localStorage.setItem(draftKey, JSON.stringify(cohortDraft(scenario)));
@@ -698,4 +722,11 @@ function cohortDraft(value) {
   const steps = value.steps.map(s => ({population: text(s.population),
     fraction: number(s.fraction), source: text(s.source)}));
   return {base, steps};
+}
+
+
+function cohortRevision() {
+  let value = 0;
+  return {change: () => { value += 1; }, current: () => value,
+    accepts: request => request === value};
 }
