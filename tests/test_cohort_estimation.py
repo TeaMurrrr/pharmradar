@@ -56,3 +56,14 @@ class CohortEstimationTests(unittest.TestCase):
         scenario = self.scenario()
         scenario["base"]["coverage"] = "study_sample"
         self.assertIsNone(estimate_cohort(scenario)["count"])
+
+    def test_invalid_request_and_report_provenance(self):
+        from pharmradar.blocks.cohorts.estimation import estimation_rows
+
+        for invalid in ([], {"base": []}, {"steps": [None]}):
+            with self.assertRaises(ValueError):
+                estimate_cohort(invalid)
+        rows = estimation_rows(self.scenario())
+        self.assertIn("1000", rows[1][1])
+        self.assertIn("fixture:", rows[1][2])
+        self.assertEqual(rows[0][1], "100.0")

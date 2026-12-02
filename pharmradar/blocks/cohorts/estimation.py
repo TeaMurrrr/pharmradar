@@ -10,7 +10,17 @@ def estimate_cohort(scenario):
     шага, а не к произвольной группе исследования. Статус reviewed означает
     сверку входа аналитиком, но итог остаётся расчётной оценкой.
     """
+    if not isinstance(scenario, dict):
+        raise ValueError("Сценарий должен быть объектом")
     base = scenario.get("base", {})
+    steps = scenario.get("steps", [])
+    if (
+        not isinstance(base, dict)
+        or not isinstance(steps, list)
+        or len(steps) > 20
+        or any(not isinstance(s, dict) for s in steps)
+    ):
+        raise ValueError("Неверные входы сценария")
     steps = scenario.get("steps", [])
     problems = []
     trace = []
@@ -108,6 +118,15 @@ def estimation_rows(scenario):
             or f"Сценарий, {result['year']}, {result['measure']}",
         ]
     ]
+    base = scenario.get("base", {})
+    rows.append(
+        [
+            "Исходная группа сценария",
+            f"{base.get('population')} · {base.get('count')} пациентов; "
+            f"{base.get('year')}; {base.get('measure')}",
+            str(base.get("source") or "Источник не задан"),
+        ]
+    )
     for step in result["steps"]:
         rows.append(
             [

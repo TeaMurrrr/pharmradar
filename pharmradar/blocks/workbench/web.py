@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Lock, Thread
 from urllib.parse import parse_qs, urlsplit
 
+from pharmradar.blocks.cohorts.estimation import estimation_rows
 from pharmradar.blocks.evidence.dossier_summary import summarize_cohorts
 from pharmradar.blocks.identity.aliases import (
     card_suggestions,
@@ -151,6 +152,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/cards",
                 "/api/search/aliases",
                 "/api/dossier/export",
+                "/api/cohort/estimate",
             )
             and not summary
             and not operation
@@ -183,6 +185,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/import":
                 return self.import_metadata(body)
             params = json.loads(body)
+            if self.path == "/api/cohort/estimate":
+                return self.json({"rows": estimation_rows(params)})
             if self.path == "/api/dossier/export":
                 return self.send_body(
                     word_dossier(params),

@@ -336,6 +336,7 @@ function dossierReport(data) {
     }
   });
   panel.append(download, downloadStatus);
+  panel.append(cohortEditor(data, panel));
   for (const [index, section] of report.cases.entries()) {
     panel.append(el("h4", (index + 1) + ". " + section.title));
     for (const text of section.paragraphs) panel.append(el("p", text));
@@ -566,4 +567,83 @@ if (local) {
       button.disabled = false;
     }
   });
+}
+
+
+function cohortEditor(data, panel) {
+  const box = el("details");
+  box.append(el("summary", "Рассчитать российскую когорту"));
+  const form = el("form");
+  function field(parent, title, type = "text") {
+    const label = el("label", title);
+    const input = el("input");
+    input.type = type;
+    input.required = true;
+    label.append(input);
+    parent.append(label);
+    return input;
+  }
+  form.append(el("p", "Все доли относятся к предыдущей группе, одному году и территории РФ. Значения не подставляются из Qwen."));
+  const population = field(form, "Исходная национальная группа пациентов");
+  const count = field(form, "Численность", "number");
+  count.min = "0"; count.step = "1";
+  const year = field(form, "Год", "number");
+  year.min = "1900"; year.max = "2100";
+  const source = field(form, "Источник численности: документ, ссылка, таблица");
+  const measureLabel = el("label", "Вид численности");
+  const measure = el("select");
+  for (const [value, title] of [["annual_flow", "Новые подходящие пациенты за год"], ["point_prevalence", "Пациенты на определённую дату"]]) {
+    const option = el("option", title); option.value = value; measure.append(option);
+  }
+  measureLabel.append(measure); form.append(measureLabel);
+  const steps = el("div"), fields = [];
+  const add = el("button", "Добавить переход"); add.type = "button";
+  function addStep() {
+    if (fields.length >= 20) return;
+    const group = el("fieldset"); group.append(el("legend", "Переход " + (fields.length + 1)));
+    const name = field(group, "Следующая группа");
+    const fraction = field(group, "Доля от предыдущей группы (0–1)", "number");
+    fraction.min = "0"; fraction.max = "1"; fraction.step = "any";
+    const reference = field(group, "Источник и основание применимости доли");
+    fields.push({name, fraction, reference}); steps.append(group);
+  }
+  add.addEventListener("click", addStep); addStep();
+  form.append(steps, add);
+  const reviewed = field(form, "Подтверждаю сверку источников, знаменателей и применимости долей", "checkbox");
+  const submit = el("button", "Пересчитать и включить в Word"); submit.type = "submit";
+  const status = el("p"); status.setAttribute("role", "status");
+  form.append(submit, status);
+  form.addEventListener("submit", async event => {
+    event.preventDefault(); submit.disabled = true;
+    try {
+      const common = {year: Number(year.value), measure: measure.value, territory: "RU", status: reviewed.checked ? "reviewed" : "unverified"};
+      let parent = population.value.trim();
+      const scenario = {base: {...common, population: parent, count: Number(count.value), source: source.value.trim(), unit: "patients", coverage: "national"}, steps: fields.map(f => {
+        const step = {...common, parent, population: f.name.value.trim(), fraction: Number(f.fraction.value), source: f.reference.value.trim()};
+        parent = step.population; return step;
+      })};
+      const response = await fetch("/api/cohort/estimate", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(scenario)});
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error || "Ошибка расчёта");
+      data.cohortScenario = scenario;
+      const original = data.cohortOriginalRows || data.report.cases[0].rows;
+      data.cohortOriginalRows = original;
+      data.report.cases[0].rows = original.filter(r => r[0] !== "Расчёт целевой когорты").concat(result.rows);
+      panel.replaceWith(dossierReport(data));
+    } catch (error) { status.textContent = error.message; }
+    finally { submit.disabled = false; }
+  });
+  if (data.cohortScenario) {
+    const saved = data.cohortScenario;
+    population.value = saved.base.population; count.value = saved.base.count;
+    year.value = saved.base.year; source.value = saved.base.source;
+    measure.value = saved.base.measure; reviewed.checked = false;
+    while (fields.length < saved.steps.length) addStep();
+    saved.steps.forEach((s, i) => {
+      fields[i].name.value = s.population; fields[i].fraction.value = s.fraction;
+      fields[i].reference.value = s.source;
+    });
+  }
+  box.append(form);
+  return box;
 }
