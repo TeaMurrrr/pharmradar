@@ -1,9 +1,11 @@
 """Отбор препаратов среза и чтение их истории по запросу досье."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import date
 from http.client import HTTPException
+from time import monotonic
 
 from pharmradar.blocks.evidence.publications import REVIEWED_RESULTS
 from pharmradar.blocks.evidence.selection import (
@@ -41,11 +43,183 @@ def history_inputs(db, names, evaluated_on):
                         records[proof["id"]] = {
                             "proof": proof,
                             "locator": report_locator(db, proof["id"]),
+                            "disease_ids": [
+                                c["id"]
+                                for c in event["cards"]
+                                if c["kind"] == "disease"
+                            ],
+                            "kind": event["kind"],
+                            "type_label": event["type_label"],
                         }
             offset += len(page["items"])
             if offset >= page["total"]:
                 break
     return {"records": list(records.values())}, list(cards.values())
+
+
+def prepared_entries(entries):
+    """Объединить копии протокола до сети, сохранив подтверждения."""
+    unique = {}
+    entries = sorted(
+        entries,
+        key=lambda e: (
+            e[0]["proof"].get("source") != "ClinicalTrials.gov",
+            e[0]["proof"].get("published")
+            or e[0]["proof"].get("event_date")
+            or "",
+        ),
+        reverse=True,
+    )
+    for record, loader in entries:
+        locator = record["locator"] or {}
+        nct = locator.get("study_id")
+        key = (
+            ("trial", nct)
+            if nct and record["proof"].get("source") == "ClinicalTrials.gov"
+            else ("proof", str(record["proof"]["id"]))
+        )
+        if key in unique:
+            previous, _ = unique[key]
+            previous["related_proofs"].append(record["proof"])
+        else:
+            unique[key] = (
+                {**record, "related_proofs": [record["proof"]]},
+                loader,
+            )
+    return list(unique.values())
+
+
+def loaded_entries(entries, cache, trials, progress, name, metrics):
+    """Читать до четырёх источников одновременно, без SQLite в потоках."""
+
+    def read(entry):
+        record, loader = entry
+        locator = record["locator"]
+        if locator is None:
+            return record, None, ValueError("Нет реквизитов источника")
+        try:
+            return record, loader(locator), None
+        except (
+            OSError,
+            HTTPException,
+            ValueError,
+            KeyError,
+            TypeError,
+        ) as error:
+            return record, None, error
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for start in range(0, len(entries), 4):
+            batch = entries[start : start + 4]
+            pending = []
+            for record, loader in batch:
+                key = str(record["proof"]["id"])
+                nct = (record["locator"] or {}).get("study_id")
+                report = cache.get(key)
+                if (
+                    report is None
+                    and record["proof"].get("source") == "ClinicalTrials.gov"
+                ):
+                    report = trials.get(nct)
+                if report is not None:
+                    metrics["cache_hits"] += 1
+                    pending.append((record, report, None))
+                else:
+                    metrics["requests"] += 1
+                    pending.append(pool.submit(read, (record, loader)))
+            if progress:
+                progress(
+                    f"Загрузка истории · {name} · "
+                    f"записи {start + 1}–{start + len(batch)} "
+                    f"из {len(entries)}"
+                )
+            for position, item in enumerate(pending, start + 1):
+                result = item if isinstance(item, tuple) else item.result()
+                if progress:
+                    progress(
+                        f"Получение материалов · {name} · "
+                        f"{position} из {len(entries)}"
+                    )
+                yield result
+
+
+def focused_history(records, disease_ids, evaluated_on):
+    """Ограничить показания для давно одобренного препарата."""
+    threshold = str(int(evaluated_on[:4]) - 5) + evaluated_on[4:]
+    established = any(
+        r.get("kind") == "registration"
+        and r["proof"].get("source") == "Drugs@FDA"
+        and r.get("type_label") == "Одобрение FDA"
+        and (
+            r["proof"].get("published")
+            or r["proof"].get("event_date")
+            or "9999"
+        )
+        < threshold
+        for r in records
+    )
+    if not established or not disease_ids:
+        return records, 0
+    retained = [
+        r
+        for r in records
+        if r.get("kind") != "trial"
+        or not r.get("disease_ids")
+        or set(r["disease_ids"]) & disease_ids
+    ]
+    return retained, len(records) - len(retained)
+
+
+def sufficiently_described(study, names=None):
+    """Проверить полноту первичного исхода поздней сравнительной фазы."""
+    protocol = study["protocolSection"]
+    if names is not None:
+        arms = protocol.get("armsInterventionsModule", {})
+        roles = {
+            a.get("label"): a.get("type") for a in arms.get("armGroups", [])
+        }
+        assigned = {
+            roles.get(label)
+            for drug in arms.get("interventions", [])
+            if drug.get("name", "").casefold() in names
+            for label in (drug.get("armGroupLabels") or [None])
+        }
+        if assigned != {"EXPERIMENTAL"}:
+            return False
+    design = protocol.get("designModule", {})
+    results = study.get("resultsSection", {})
+    if not (
+        set(design.get("phases", [])) & {"PHASE3", "PHASE4"}
+        and design.get("designInfo", {}).get("allocation") == "RANDOMIZED"
+        and results.get("adverseEventsModule")
+    ):
+        return False
+    for measure in results.get("outcomeMeasuresModule", {}).get(
+        "outcomeMeasures", []
+    ):
+        counts = [
+            c.get("value")
+            for d in measure.get("denoms", [])
+            if d.get("units", "").casefold() == "participants"
+            for c in d.get("counts", [])
+        ]
+        readings = [
+            r
+            for cls in measure.get("classes", [])
+            for cat in cls.get("categories", [])
+            for r in cat.get("measurements", [])
+            if r.get("value") not in (None, "")
+        ]
+        if (
+            measure.get("type") == "PRIMARY"
+            and measure.get("timeFrame")
+            and len(measure.get("groups", [])) >= 2
+            and counts
+            and all(str(c).isdigit() and int(c) > 0 for c in counts)
+            and len({r.get("groupId") for r in readings}) >= 2
+        ):
+            return True
+    return False
 
 
 def seed_candidates(reports, card):
@@ -120,6 +294,16 @@ def select_candidates(
             },
         )
         candidate["origins"].extend(seed["origins"])
+    started = monotonic()
+    metrics = {
+        "records": 0,
+        "grouped": 0,
+        "requests": 0,
+        "cache_hits": 0,
+        "filtered": 0,
+        "unread": 0,
+    }
+    scope_notes = []
     rows, sources, evidence = [], {}, {}
     model_calls = 0
     cache = {str(e["record"]["proof"]["id"]): e["report"] for e in reports}
@@ -138,19 +322,46 @@ def select_candidates(
         with closing(connect(db_path, reader=True)) as db:
             db.execute("BEGIN")
             history, _ = history_inputs(db, names, evaluated_on)
+        disease_ids = {
+            c["id"]
+            for c in inputs.get("scope_cards", [])
+            if c["kind"] == "disease"
+        }
+        records, filtered = focused_history(
+            history["records"], disease_ids, evaluated_on
+        )
+        history["records"] = records
+        metrics["filtered"] += filtered
+        if filtered:
+            scope_notes.append(
+                candidate["name"] + ": исключены исследования других "
+                f"показаний ({filtered}) по давнему одобрению FDA."
+            )
         bundle, seen, seen_trials, incomplete = [], set(), set(), False
         # Исходные материалы нужны даже при отсутствии карточки/точного
         # совпадения в индексе. Остальная история расширяет, а не заменяет их.
         entries = [(e["record"], lambda _, e=e: e["report"]) for e in reports]
         entries.extend(dossier_materials(history, loader, trial_loader))
+        metrics["records"] += len(entries)
+        entries = prepared_entries(entries)
+        metrics["grouped"] += len(entries)
         remaining = 60000
-        for position, (record, read) in enumerate(entries, 1):
-            if progress:
-                progress(
-                    f"Загрузка истории · {candidate['name']} · "
-                    f"запись {position} из {len(entries)}"
-                )
+        sufficient = False
+        processed = 0
+        stream = loaded_entries(
+            entries, cache, trials, progress, candidate["name"], metrics
+        )
+        for record, fetched, error in stream:
+            processed += 1
             proof = record["proof"]
+            for related in record.get("related_proofs", []):
+                sources[str(related["id"])] = {
+                    "proof": related,
+                    "status": "unavailable" if error else "available",
+                    "links": (fetched or {}).get(
+                        "links", related.get("links", [])
+                    ),
+                }
             key = str(proof["id"])
             locator = record["locator"]
             if key in seen:
@@ -159,17 +370,10 @@ def select_candidates(
             try:
                 if locator is None:
                     raise ValueError("Нет реквизитов источника")
-                report = cache.get(key)
-                if report is None:
-                    nct = locator.get("study_id")
-                    report = (
-                        trials.get(nct)
-                        if proof.get("source") == "ClinicalTrials.gov"
-                        else None
-                    )
-                    if report is None:
-                        report = read(locator)
-                    cache[key] = report
+                if error:
+                    raise error
+                report = fetched
+                cache[key] = report
                 studies = report.get("studies", [])
                 if studies:
                     matched = []
@@ -197,6 +401,9 @@ def select_candidates(
                     if not matched:
                         continue
                     protocol = matched[0]["protocolSection"]
+                    sufficient |= sufficiently_described(
+                        matched[0], {n.casefold() for n in names}
+                    )
                     registry = registry_signals(
                         matched[0], {n.casefold() for n in names}
                     )
@@ -273,6 +480,27 @@ def select_candidates(
             except (OSError, HTTPException, ValueError, KeyError, TypeError):
                 incomplete = True
                 sources[key] = {"proof": proof, "status": "unavailable"}
+            if progress and processed % 4 == 0:
+                phases = sorted({p for m in bundle for p in m["phases"]})
+                outcomes = sum(
+                    bool(m.get("registry", {}).get("outcomes"))
+                    for m in bundle
+                    if m.get("registry")
+                )
+                progress(
+                    f"Проверка изученности · {candidate['name']} · "
+                    f"источников {processed}, с результатами {outcomes} · "
+                    + "/".join(phases)
+                )
+            if sufficient and not incomplete:
+                metrics["unread"] += len(entries) - processed
+                scope_notes.append(
+                    candidate["name"] + ": достигнут порог полноты описания "
+                    f"результатов, не разобрано "
+                    f"{len(entries) - processed} записей."
+                )
+                break
+        stream.close()
         if progress:
             progress("Применение правил отбора · " + candidate["name"])
         local = registry_gate(candidate, bundle, incomplete)
@@ -329,14 +557,19 @@ def select_candidates(
         "version": "candidate-funnel-v1",
         "evaluated_on": evaluated_on,
         "model_calls": model_calls,
+        "loading": {**metrics, "seconds": round(monotonic() - started, 2)},
         "rows": rows,
         "materials": list(sources.values()),
         "evidence": list(evidence.values()),
         "note": "Поиск по всей истории локального каталога до "
         + evaluated_on
         + f". Обращений к Qwen для отбора: {model_calls}. "
+        f"Записей {metrics['records']}, после объединения "
+        f"{metrics['grouped']}, загрузок {metrics['requests']}, "
+        f"из памяти {metrics['cache_hits']}. "
         "Полнота зависит от покрытия источников. "
-        "Признаки Qwen — черновик; "
+        + " ".join(scope_notes)
+        + " Признаки Qwen — черновик; "
         "цитаты проверены на наличие в материале, смысл требует сверки. "
         "Допуск означает основание для дальнейшей проверки продукта.",
     }
