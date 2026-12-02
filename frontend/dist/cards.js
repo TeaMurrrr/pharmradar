@@ -654,21 +654,50 @@ function cohortEditor(data, panel, onDirty = () => {}) {
   form.addEventListener("input", event => {
     if (event.target !== reviewed) changed();
   });
+  function readDraft() {
+    return cohortDraft({base: {population: population.value,
+      count: count.value, year: year.value, measure: measure.value,
+      source: source.value}, steps: fields.map(f => ({population: f.name.value,
+      fraction: f.fraction.value, source: f.reference.value}))});
+  }
   const save = el("button", "Сохранить черновик сценария");
   save.type = "button";
   save.addEventListener("click", () => {
     try {
       if (!draftKey) throw Error("Нет идентификатора карточки: сохранение недоступно.");
-      const draft = cohortDraft({base: {population: population.value,
-        count: count.value, year: year.value, measure: measure.value,
-        source: source.value}, steps: fields.map(f => ({population: f.name.value,
-        fraction: f.fraction.value, source: f.reference.value}))});
+      const draft = readDraft();
       localStorage.setItem(draftKey, JSON.stringify(draft));
       data.cohortScenario = draft;
       status.textContent = "Черновик сохранён в этом браузере. Расчёт и Word не изменены; для применения нужен пересчёт.";
     } catch (error) { status.textContent = "Черновик не сохранён: " + error.message; }
   });
-  form.append(save, submit, forget, status);
+  const exportDraft = el("button", "Скачать сценарий"); exportDraft.type = "button";
+  exportDraft.addEventListener("click", () => {
+    try {
+      const file = {format: "pharmradar-cohort-v1", context: cohortFileContext(data), draft: readDraft()};
+      const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], {type: "application/json"}));
+      const a = el("a"); a.href = url; a.download = "pharmradar-cohort.json";
+      box.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      status.textContent = "Сценарий выгружен. Файл содержит ввод и ссылки, без отчёта и подтверждения сверки.";
+    } catch (error) { status.textContent = error.message; }
+  });
+  const importLabel = el("label", "Загрузить сценарий из файла (заменяет поля формы)");
+  const importFile = el("input"); importFile.type = "file"; importFile.accept = ".json,application/json";
+  importLabel.append(importFile);
+  importFile.addEventListener("change", async () => {
+    const file = importFile.files[0]; if (!file) return;
+    const before = revision.current();
+    try {
+      if (file.size > 200000) throw Error("Сценарий превышает 200 КБ");
+      const draft = readCohortFile(await file.text(), data);
+      if (!revision.accepts(before)) throw Error("Поля изменились во время чтения файла. Повторите загрузку.");
+      fillDraft(draft); changed();
+      status.textContent = "Сценарий загружен в форму. Проверьте источники, сохраните черновик или пересчитайте. Word пока не изменён.";
+    } catch (error) { status.textContent = "Сценарий не загружен: " + error.message; }
+    finally { importFile.value = ""; }
+  });
+  form.append(save, exportDraft, importLabel, submit, forget, status);
   form.addEventListener("submit", async event => {
     event.preventDefault(); submit.disabled = true;
     const requestRevision = revision.current();
@@ -695,8 +724,7 @@ function cohortEditor(data, panel, onDirty = () => {}) {
     } catch (error) { status.textContent = error.message; }
     finally { submit.disabled = false; }
   });
-  if (data.cohortScenario) {
-    const saved = data.cohortScenario;
+  function fillDraft(saved) {
     population.value = saved.base.population; count.value = saved.base.count;
     year.value = saved.base.year; source.value = saved.base.source;
     measure.value = saved.base.measure; reviewed.checked = false;
@@ -707,6 +735,7 @@ function cohortEditor(data, panel, onDirty = () => {}) {
       fields[i].reference.value = s.source;
     });
   }
+  if (data.cohortScenario) fillDraft(data.cohortScenario);
   box.append(form);
   return box;
 }
@@ -747,4 +776,23 @@ function cohortRevision() {
   let value = 0;
   return {change: () => { value += 1; }, current: () => value,
     accepts: request => request === value};
+}
+
+
+function cohortFileContext(data) {
+  const normalize = s => (s || "").trim().toLowerCase();
+  return {kind: data.card?.kind || "", card: normalize(data.card?.name),
+    indication: normalize(data.indication?.name), since: data.since,
+    through: data.through,
+    forms: (data.scope_cards || []).map(c => normalize(c.name)).sort()};
+}
+
+function readCohortFile(text, data) {
+  if (text.length > 200000) throw Error("Сценарий превышает 200 КБ");
+  const file = JSON.parse(text);
+  if (!file || file.format !== "pharmradar-cohort-v1") throw Error("Неизвестный формат сценария");
+  const expected = cohortFileContext(data);
+  if (!expected.card || JSON.stringify(file.context) !== JSON.stringify(expected))
+    throw Error("Не совпадают препарат/заболевание, показание, формы или период");
+  return cohortDraft(file.draft);
 }
