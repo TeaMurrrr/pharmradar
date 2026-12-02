@@ -11,8 +11,10 @@ def text_field(obj, key):
     return value.strip()
 
 
-def draft_profile(subject):
+def draft_profile(subject, *, progress=None):
     """Последовательно описать схему и подходящую российскую популяцию."""
+    if progress:
+        progress("Формирование сводной схемы лечения · Qwen")
     scheme = request_json(
         "Составь единую сводную схему лечения для карточки заболевания "
         "или препарата. Для заболевания опиши общий алгоритм со стадиями, "
@@ -47,6 +49,8 @@ def draft_profile(subject):
     fields.update(
         source="Qwen", source_ids=list(dict.fromkeys(ids)), status="draft"
     )
+    if progress:
+        progress("Определение российской когорты · Qwen")
     cohort = russian_cohort(subject, fields)
     return {
         "status": "draft",

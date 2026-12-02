@@ -99,6 +99,7 @@ def select_candidates(
     *,
     assessor=assess,
     evaluated_on=None,
+    progress=None,
 ):
     """Расширить историю каждого кандидата и применить воронку в памяти."""
     evaluated_on = evaluated_on or date.today().isoformat()
@@ -127,7 +128,12 @@ def select_candidates(
         for e in reports
         for study in e["report"].get("studies", [])
     }
-    for candidate in merged.values():
+    for number, candidate in enumerate(merged.values(), 1):
+        if progress:
+            progress(
+                f"Проверка истории препарата {number} из {len(merged)} · "
+                + candidate["name"]
+            )
         names = [candidate["name"], *candidate["aliases"]]
         with closing(connect(db_path, reader=True)) as db:
             db.execute("BEGIN")
@@ -138,7 +144,12 @@ def select_candidates(
         entries = [(e["record"], lambda _, e=e: e["report"]) for e in reports]
         entries.extend(dossier_materials(history, loader, trial_loader))
         remaining = 60000
-        for record, read in entries:
+        for position, (record, read) in enumerate(entries, 1):
+            if progress:
+                progress(
+                    f"Загрузка истории · {candidate['name']} · "
+                    f"запись {position} из {len(entries)}"
+                )
             proof = record["proof"]
             key = str(proof["id"])
             locator = record["locator"]
@@ -262,6 +273,8 @@ def select_candidates(
             except (OSError, HTTPException, ValueError, KeyError, TypeError):
                 incomplete = True
                 sources[key] = {"proof": proof, "status": "unavailable"}
+        if progress:
+            progress("Применение правил отбора · " + candidate["name"])
         local = registry_gate(candidate, bundle, incomplete)
         if local:
             rows.append(local)
@@ -272,6 +285,10 @@ def select_candidates(
                 **candidate,
                 "origins": sorted({o["study"] for o in candidate["origins"]}),
             }
+            if progress:
+                progress(
+                    "Клиническая интерпретация Qwen · " + candidate["name"]
+                )
             model_calls += 1
             contexts = assessor(subject, inputs["card"], bundle)
             if not contexts:

@@ -45,7 +45,9 @@ def dossier_sources(db, card_id, since="", through="", offset=0):
     }
 
 
-def dossier_inputs(db, card_id, since, through, *, disease_query=""):
+def dossier_inputs(
+    db, card_id, since, through, *, disease_query="", progress=None
+):
     """Зафиксировать события и реквизиты до загрузки материалов источников."""
     if not since or not through:
         raise ValueError("Для досье задайте обе границы периода")
@@ -73,6 +75,8 @@ def dossier_inputs(db, card_id, since, through, *, disease_query=""):
     # Его подтверждения загружаем один раз для общего досье.
     unique_events = {}
     for member in scope_cards:
+        if progress:
+            progress("Поиск событий · " + member["name"])
         offset = 0
         while True:
             page = search(
@@ -82,6 +86,11 @@ def dossier_inputs(db, card_id, since, through, *, disease_query=""):
                 through=through,
                 offset=offset,
             )
+            if progress:
+                progress(
+                    f"Поиск событий · {member['name']} · "
+                    f"{offset + len(page['items'])} из {page['total']}"
+                )
             for event in page["items"]:
                 key = tuple(sorted(p["id"] for p in event["confirmations"]))
                 unique_events[key] = event
@@ -120,7 +129,13 @@ def dossier_inputs(db, card_id, since, through, *, disease_query=""):
 
 
 def build_dossier(
-    inputs, loader, *, trial_loader=None, summarizer=None, selector=None
+    inputs,
+    loader,
+    *,
+    trial_loader=None,
+    summarizer=None,
+    selector=None,
+    progress=None,
 ):
     """Собрать черновик в памяти с пробелами по источникам и разделам."""
     sections = [
@@ -135,10 +150,19 @@ def build_dossier(
     ]
     materials = []
     reports = []
+    loaded = 0
     for record, material_loader in dossier_materials(
         inputs, loader, trial_loader
     ):
         proof = record["proof"]
+        loaded += 1
+        if progress:
+            progress(
+                f"Загрузка материала {loaded} · "
+                f"{record['locator'].get('study_id') or proof['id']}"
+                if record["locator"]
+                else f"Проверка материала {loaded}"
+            )
         material = {
             "proof": proof,
             "status": "available",
@@ -224,6 +248,8 @@ def build_dossier(
                     "недоступны. Загруженные материалы показаны ниже."
                 ),
             }
+    if progress:
+        progress("Подготовка итогового отчёта")
     dossier["report"] = dossier_template(dossier)
     return dossier
 

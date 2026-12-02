@@ -66,6 +66,68 @@ class Handler(BaseHTTPRequestHandler):
             status,
         )
 
+    def stream_dossier(self, card_id, params):
+        """Передавать этапы и итог в одном потоке без хранения отчёта."""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+
+        def emit(event):
+            self.wfile.write(
+                (json.dumps(event, ensure_ascii=False) + "\n").encode()
+            )
+            self.wfile.flush()
+
+        def progress(message):
+            emit({"type": "progress", "message": message})
+
+        try:
+            if params.keys() - {"since", "through", "disease_query"}:
+                raise ValueError("Неизвестный параметр досье")
+            progress("Поиск событий выбранного периода")
+            with closing(connect(self.server.db_path, reader=True)) as db:
+                db.execute("BEGIN")
+                inputs = dossier_inputs(
+                    db,
+                    card_id,
+                    params.get("since", ""),
+                    params.get("through", ""),
+                    disease_query=params.get("disease_query", ""),
+                    progress=progress,
+                )
+            result = build_dossier(
+                inputs,
+                load_report,
+                trial_loader=load_trial_context,
+                summarizer=lambda dossier: summarize_cohorts(
+                    dossier, progress=progress
+                ),
+                selector=lambda scope, reports: select_candidates(
+                    scope,
+                    reports,
+                    self.server.db_path,
+                    load_report,
+                    load_trial_context,
+                    progress=progress,
+                ),
+                progress=progress,
+            )
+            emit({"type": "result", "data": result})
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except (OSError, ValueError, KeyError, TypeError, HTTPException):
+            emit(
+                {
+                    "type": "error",
+                    "message": (
+                        "Не удалось завершить сборку досье. Повторите запрос."
+                    ),
+                }
+            )
+
     def do_POST(self):
         """Обработать действия локального интерфейса с записью или сетью."""
         operation = re.fullmatch(
@@ -123,6 +185,12 @@ class Handler(BaseHTTPRequestHandler):
                 )
             if self.path == "/api/search/aliases":
                 return self.search_aliases(params)
+            if (
+                operation
+                and operation[2] == "dossier"
+                and self.headers.get("Accept") == "application/x-ndjson"
+            ):
+                return self.stream_dossier(int(operation[1]), params)
             if operation and operation[2] == "dossier":
                 if params.keys() - {"since", "through", "disease_query"}:
                     raise ValueError("Неизвестный параметр досье")

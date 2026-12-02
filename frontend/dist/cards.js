@@ -152,6 +152,47 @@ function showDirectoryCard(card) {
   cardDetail.append(form, status);
 }
 
+async function requestDossier(card, params, progress) {
+  const response = await fetch("/api/cards/" + card.id + "/dossier", {
+    method: "POST",
+    headers: {"Content-Type": "application/json", "Accept": "application/x-ndjson"},
+    body: JSON.stringify(params)
+  });
+  if (!response.ok) {
+    const data = await response.json();
+    throw Error(data.error || "Не удалось начать сборку");
+  }
+  if (!response.headers.get("Content-Type")?.includes("application/x-ndjson")) {
+    return await response.json();
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "", result;
+  function consume(line) {
+    if (!line.trim()) return;
+    const event = JSON.parse(line);
+    if (event.type === "progress") progress(event.message);
+    if (event.type === "error") throw Error(event.message);
+    if (event.type === "result") result = event.data;
+  }
+  try {
+    while (true) {
+      const {value, done} = await reader.read();
+      buffer += decoder.decode(value, {stream: !done});
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      for (const line of lines) consume(line);
+      if (done) break;
+    }
+    consume(buffer);
+    if (!result) throw Error("Сборка прервалась до получения отчёта. Повторите запрос.");
+    return result;
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 function dossierDraft(card, period = () => dateRange(sinceInput.value, throughInput.value), diseaseQuery = "") {
   const panel = el("section");
   const button = el("button", "Составить досье", "primary");
@@ -166,7 +207,7 @@ function dossierDraft(card, period = () => dateRange(sinceInput.value, throughIn
       const bounds = period();
       if (!bounds.since || !bounds.through) throw Error("Задайте период «С» и «По» в поиске событий.");
       status.textContent = "Собираем досье и загружаем материалы источников…";
-      const data = await cardRequest("/" + card.id + "/dossier", {...bounds, disease_query: diseaseQuery});
+      const data = await requestDossier(card, {...bounds, disease_query: diseaseQuery}, message => { status.textContent = message; });
       content.replaceChildren(dossierReport(data));
       status.textContent = "Черновик готов · событий " + data.event_count;
     } catch (error) {

@@ -3,7 +3,7 @@
 from pharmradar.blocks.cohorts.profiles import draft_profile
 
 
-def summarize_cohorts(dossier):
+def summarize_cohorts(dossier, *, progress=None):
     """Составить единый профиль карточки с российской когортой."""
     evidence = []
     total = sum(len(s["items"]) for s in dossier["sections"][:2])
@@ -30,7 +30,8 @@ def summarize_cohorts(dossier):
             "since": dossier["since"],
             "through": dossier["through"],
             "evidence": evidence,
-        }
+        },
+        progress=progress,
     )
     partial = len(evidence) < total or any(e["truncated"] for e in evidence)
     if partial:
