@@ -5,6 +5,7 @@ import re
 from urllib.parse import urlencode
 
 from .abstract_context import abstract_context
+from .abstract_outcomes import abstract_outcomes
 
 REFERENCE_TYPES = {
     "RESULT": "Результаты по классификации реестра",
@@ -166,6 +167,8 @@ def abstract_evidence(nct, articles, *, protocol=None):
                     if protocol
                     else ""
                 )
+                + "\nКандидаты исходов (требуют проверки): "
+                + json.dumps(abstract_outcomes(article), ensure_ascii=False)
                 + "\nЗапрос: "
                 + article["request"]
                 + "\nПолучено: "
