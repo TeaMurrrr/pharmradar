@@ -6,7 +6,7 @@ import re
 from datetime import date
 from urllib.parse import urlencode, urlsplit
 
-from pharmradar.blocks.evidence.outcomes import outcome_sections
+from pharmradar.blocks.evidence.outcomes import outcome_rows, outcome_sections
 from pharmradar.blocks.evidence.populations import population_sections
 from pharmradar.blocks.evidence.publications import publication_evidence
 from pharmradar.blocks.evidence.regimens import (
@@ -109,6 +109,9 @@ def load_trial_context(record, download=fetch):
         ],
         "links": links,
         "studies": studies,
+        "clinical_results": [
+            row for study in studies for row in outcome_rows(study)
+        ],
         "intervention_roles": [
             role
             for study in studies
@@ -300,6 +303,9 @@ def load_report(record, download=fetch):
         "sections": [{"title": t, "text": v} for t, v in sections if v],
         "links": links,
         "studies": studies,
+        "clinical_results": [
+            row for study in studies for row in outcome_rows(study)
+        ],
         "intervention_roles": [
             role
             for study in studies

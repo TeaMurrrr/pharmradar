@@ -66,3 +66,135 @@ def outcome_sections(study):
         title = measure.get("title") or "Исход без названия"
         sections.append((f"Клинический исход · {title}", "\n".join(lines)))
     return sections
+
+
+def outcome_rows(study):
+    """Извлечь измерения исходов с собственными группами и знаменателями.
+
+    Значения сохраняются в представлении реестра. Долю нельзя превращать
+    в числитель без опубликованного счётчика, а границы измерения нельзя
+    автоматически считать доверительным интервалом.
+    """
+    protocol = study.get("protocolSection", {})
+    nct = protocol.get("identificationModule", {}).get("nctId")
+    status = protocol.get("statusModule", {})
+    module = study.get("resultsSection", {}).get("outcomeMeasuresModule", {})
+    rows = []
+    for mi, measure in enumerate(module.get("outcomeMeasures", [])):
+        base = f"resultsSection.outcomeMeasuresModule.outcomeMeasures[{mi}]"
+        groups = {g["id"]: g for g in measure.get("groups", [])}
+        for ci, cls, ki, category, ri, reading in _measurements(measure):
+            group_id = reading.get("groupId")
+            group = groups.get(group_id, {})
+            path = f"{base}.classes[{ci}].categories[{ki}].measurements[{ri}]"
+            denominators = []
+            # У класса может быть собственная численность подгруппы.
+            # При её наличии общую численность исхода не подставляем.
+            level = cls if "denoms" in cls else measure
+            denom_path = f"{base}.classes[{ci}]" if level is cls else base
+            for di, denom in enumerate(level.get("denoms", [])):
+                for ni, count in enumerate(denom.get("counts", [])):
+                    if (
+                        group_id is not None
+                        and count.get("groupId") == group_id
+                    ):
+                        denominators.append(
+                            {
+                                "value": count.get("value"),
+                                "units": denom.get("units"),
+                                "path": (
+                                    f"{denom_path}.denoms[{di}].counts[{ni}]"
+                                ),
+                            }
+                        )
+            value = reading.get("value")
+            normalized = str(value).strip().casefold().replace(" ", "")
+            state = (
+                "missing"
+                if value is None or value == ""
+                else "not_reached"
+                if normalized == "notreached"
+                else "reported"
+            )
+            rows.append(
+                {
+                    "study_id": nct,
+                    "source_url": (
+                        f"https://clinicaltrials.gov/study/{nct}"
+                        if nct
+                        else None
+                    ),
+                    "path": path,
+                    "group_id": group_id,
+                    "group_title": group.get("title"),
+                    "group_description": group.get("description"),
+                    "group_link_status": "results_group"
+                    if group
+                    else "unknown",
+                    "regimen": None,
+                    "population": measure.get("populationDescription"),
+                    "class": cls.get("title"),
+                    "category": category.get("title"),
+                    "outcome": measure.get("title"),
+                    "outcome_type": measure.get("type"),
+                    "time_frame": measure.get("timeFrame"),
+                    "value": value,
+                    "value_state": state,
+                    "unit": measure.get("unitOfMeasure"),
+                    "parameter_type": measure.get("paramType"),
+                    "dispersion_type": measure.get("dispersionType"),
+                    "spread": reading.get("spread"),
+                    "lower_limit": reading.get("lowerLimit"),
+                    "upper_limit": reading.get("upperLimit"),
+                    "numerator": None,
+                    "denominators": denominators,
+                    "analysis_date": None,
+                    "results_published": status.get(
+                        "resultsFirstPostDateStruct", {}
+                    ).get("date"),
+                    "version_date": status.get(
+                        "lastUpdatePostDateStruct", {}
+                    ).get("date"),
+                    "phases": protocol.get("designModule", {}).get(
+                        "phases", []
+                    ),
+                    "design": protocol.get("designModule", {}).get(
+                        "designInfo", {}
+                    ),
+                    "conditions": protocol.get("conditionsModule", {}).get(
+                        "conditions", []
+                    ),
+                    "verification": "registry_extracted",
+                    "limitations": [
+                        note
+                        for missing, note in (
+                            (
+                                not group,
+                                "Связь с группой результата не найдена",
+                            ),
+                            (
+                                not denominators,
+                                "Знаменатель не опубликован для группы",
+                            ),
+                            (
+                                not measure.get("timeFrame"),
+                                "Срок оценки не указан",
+                            ),
+                            (
+                                state == "missing",
+                                "Значение измерения отсутствует",
+                            ),
+                        )
+                        if missing
+                    ],
+                }
+            )
+    return rows
+
+
+def _measurements(measure):
+    """Перебрать измерения с индексами классов и категорий источника."""
+    for ci, cls in enumerate(measure.get("classes", [])):
+        for ki, category in enumerate(cls.get("categories", [])):
+            for ri, reading in enumerate(category.get("measurements", [])):
+                yield ci, cls, ki, category, ri, reading

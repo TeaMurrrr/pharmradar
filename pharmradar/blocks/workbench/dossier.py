@@ -197,6 +197,7 @@ def build_dossier(
     ]
     materials = []
     reports = []
+    clinical_results = {}
     loaded = 0
     for record, material_loader in dossier_materials(
         inputs, loader, trial_loader
@@ -220,6 +221,19 @@ def build_dossier(
                 raise ValueError("Версия не найдена")
             report = material_loader(record["locator"])
             reports.append({"record": record, "report": report})
+            for row in report.get("clinical_results", []):
+                # Один актуальный протокол может иметь несколько региональных
+                # подтверждений. Число результатов от этого не увеличивается.
+                key = (
+                    row.get("study_id") or str(proof["id"]),
+                    row["path"],
+                    row.get("version_date") or str(proof["id"]),
+                )
+                result = clinical_results.setdefault(
+                    key, {**row, "source_id": proof["id"], "source_ids": []}
+                )
+                if proof["id"] not in result["source_ids"]:
+                    result["source_ids"].append(proof["id"])
             material["links"] = report["links"]
             for field in report["sections"]:
                 title = field["title"]
@@ -269,6 +283,7 @@ def build_dossier(
         "sections": sections,
         "materials": materials,
         "event_count": len(inputs["events"]),
+        "clinical_results": list(clinical_results.values()),
         "note": "Период задаёт отбор событий каталога. Подробности источников "
         "загружены на момент создания черновика и требуют проверки "
         "для исторического среза.",
