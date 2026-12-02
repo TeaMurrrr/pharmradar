@@ -29,6 +29,7 @@ from pharmradar.blocks.monitoring.adapters import (
 )
 from pharmradar.blocks.monitoring.collection import fetch
 from pharmradar.blocks.monitoring.periods import exclusive_end
+from pharmradar.blocks.monitoring.pubmed import search_publications
 from pharmradar.database import DEMO, DEMO_INDEX
 
 from .console import day_label
@@ -79,6 +80,23 @@ def trial_report(record, download, *, studies=None):
     sections.extend(outcome_sections(study))
     links = [*record["links"], {"title": "Исходная запись API", "url": url}]
     articles, references = publication_evidence(protocol)
+    # При наличии измерений не увеличиваем число запросов поиском статей.
+    if not outcome_rows(study):
+        search = search_publications(nct, download)
+        sections.append(
+            (
+                "Поиск публикаций PubMed",
+                "Поиск по текущему индексу; связь требует проверки. "
+                + json.dumps(search, ensure_ascii=False),
+            )
+        )
+        links.extend(
+            {
+                "title": f"PubMed {pmid} · требует проверки",
+                "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
+            }
+            for pmid in search["ids"]
+        )
     sections.extend(articles)
     links.extend(references)
     return "Актуальная запись ClinicalTrials.gov", sections, links
@@ -98,6 +116,7 @@ def load_trial_context(record, download=fetch):
                 title.startswith("Клинический исход")
                 or title
                 in (
+                    "Поиск публикаций PubMed",
                     "Исследование",
                     "Версия реестра",
                     "Фаза",

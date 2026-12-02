@@ -25,7 +25,13 @@ class PublicationTests(unittest.TestCase):
         }
         download = Mock(return_value=(json.dumps(study).encode(), 200))
         report = load_report(record, download)
-        download.assert_called_once()
+        self.assertEqual(
+            sum(
+                "clinicaltrials.gov" in call.args[0]
+                for call in download.call_args_list
+            ),
+            1,
+        )
         return report
 
     def test_reference_roles_and_repeated_pmid(self):

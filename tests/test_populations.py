@@ -83,7 +83,13 @@ class PopulationTests(unittest.TestCase):
                             record, download
                         ),
                     )
-                    download.assert_called_once()
+                    self.assertEqual(
+                        sum(
+                            "clinicaltrials.gov" in call.args[0]
+                            for call in download.call_args_list
+                        ),
+                        1,
+                    )
                     self.assertIn("COHORT_ONLY_RAM", str(draft["sections"][0]))
                     self.assertIn(
                         "REGIMEN_ONLY_RAM", str(draft["sections"][1])

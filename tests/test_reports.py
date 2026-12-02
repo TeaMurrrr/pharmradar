@@ -102,7 +102,13 @@ class ReportTests(unittest.TestCase):
         download = Mock(return_value=(json.dumps(response).encode(), 200))
         changes = self.db.total_changes
         report = load_report(locator, download)
-        download.assert_called_once()
+        self.assertEqual(
+            sum(
+                "clinicaltrials.gov" in call.args[0]
+                for call in download.call_args_list
+            ),
+            1,
+        )
         self.assertIn(nct, download.call_args.args[0])
         self.assertIn("DETAIL_ONLY", str(report["sections"]))
         self.assertIn("REGIMEN_ONLY", str(report["sections"]))
