@@ -1,7 +1,10 @@
 """Публикации протокола и датированные сверки клинических сообщений."""
 
+import json
 import re
 from urllib.parse import urlencode
+
+from .abstract_context import abstract_context
 
 REFERENCE_TYPES = {
     "RESULT": "Результаты по классификации реестра",
@@ -125,7 +128,7 @@ def reviewed_outcome_rows(nct, available_on):
     return rows
 
 
-def abstract_evidence(nct, articles):
+def abstract_evidence(nct, articles, *, protocol=None):
     """Показать аннотации и точное упоминание NCT без оценки эффекта."""
     sections = []
     for article in articles:
@@ -155,6 +158,14 @@ def abstract_evidence(nct, articles):
                 )
                 + " Препарат, группа и исход требуют проверки.\n"
                 + text
+                + (
+                    "\nПредварительная проверка контекста: "
+                    + json.dumps(
+                        abstract_context(article, protocol), ensure_ascii=False
+                    )
+                    if protocol
+                    else ""
+                )
                 + "\nЗапрос: "
                 + article["request"]
                 + "\nПолучено: "

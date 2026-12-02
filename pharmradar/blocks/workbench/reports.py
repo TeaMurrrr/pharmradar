@@ -97,7 +97,11 @@ def trial_report(record, download, *, studies=None):
             )
         )
         sections.extend(
-            abstract_evidence(nct, load_abstracts(search["ids"], download))
+            abstract_evidence(
+                nct,
+                load_abstracts(search["ids"], download),
+                protocol=protocol,
+            )
         )
         links.extend(
             {
