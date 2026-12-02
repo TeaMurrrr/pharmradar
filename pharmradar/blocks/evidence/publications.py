@@ -71,3 +71,55 @@ def publication_evidence(protocol):
     return sections, [
         {"title": title, "url": url} for url, title in links.items()
     ]
+
+
+def reviewed_outcome_rows(nct, available_on):
+    """Вернуть один проверенный анализ, доступный на дату оценки.
+
+    Численность леченных и носителей мутации не заменяет знаменатель PSA50.
+    Привязка к препарату задана сверкой, а не всеми вмешательствами NCT.
+    """
+    rows = []
+    for review in REVIEWED_RESULTS.get(nct, ()):
+        if review["available"] > available_on:
+            continue
+        rows.append(
+            {
+                "study_id": nct,
+                "drug": review["drug"],
+                "outcome": "PSA50",
+                "group_title": review["drug"],
+                "population": review["population"],
+                "analysis_scope": "subgroup",
+                "value": 50,
+                "unit": "%",
+                "numerator": 14,
+                "denominators": [
+                    {
+                        "value": 28,
+                        "units": "Participants",
+                        "path": (
+                            "ASCO 5011 / Results / "
+                            "PSA-evaluable AR LBD subgroup"
+                        ),
+                    }
+                ],
+                "treated_count": 103,
+                "biomarker_count": 30,
+                "analysis_date": "2023-12-15",
+                "results_published": review["available"],
+                "version_date": review["available"],
+                "path": "ASCO 5011 / Results / PSA50 / 2023-12-15",
+                "source_url": ASCO_5011,
+                "publication_urls": list(review["links"]),
+                "verification": "manually_reviewed_publication",
+                "summary_eligible": False,
+                "limitations": [
+                    review["text"],
+                    "Ранний сигнал подгруппы; не прямое сравнение терапии.",
+                    "Срок оценки и применимость к выбранной форме "
+                    "требуют проверки.",
+                ],
+            }
+        )
+    return rows

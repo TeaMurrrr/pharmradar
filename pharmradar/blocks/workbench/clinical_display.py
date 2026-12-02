@@ -16,7 +16,9 @@ def clinical_materials(rows):
     for row in rows:
         regimen = row.get("regimen") or {}
         lines = [
-            "Извлечено из реестра; применимость требует экспертной проверки.",
+            "Источник: "
+            + display(row.get("verification"))
+            + "; применимость требует экспертной проверки.",
             f"Группа: {display(row.get('group_title'))}",
             f"Популяция анализа: {display(row.get('population'))}",
             f"Класс: {display(row.get('class'))}; "
@@ -44,6 +46,15 @@ def clinical_materials(rows):
                 f"Координата измерения: {display(row.get('path'))}",
             ]
         )
+        for key, label in (
+            ("numerator", "Достигли исхода"),
+            ("treated_count", "Всего получали препарат"),
+            ("biomarker_count", "Носители мутации"),
+        ):
+            if row.get(key) is not None:
+                lines.append(f"{label}: {row[key]}")
+        for url in row.get("publication_urls", []):
+            lines.append("Публикация того же анализа: " + url)
         denoms = row.get("denominators", [])
         if not denoms:
             lines.append("Знаменатель результата не опубликован.")

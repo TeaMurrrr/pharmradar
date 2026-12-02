@@ -1,6 +1,9 @@
 """Представление исходов одной открытой версии ClinicalTrials.gov."""
 
+from datetime import date
+
 from .applicability import result_context
+from .publications import reviewed_outcome_rows
 
 
 def outcome_sections(study):
@@ -214,6 +217,7 @@ def outcome_rows(study):
                     ],
                 }
             )
+    rows.extend(reviewed_outcome_rows(nct, date.today().isoformat()))
     return rows
 
 
