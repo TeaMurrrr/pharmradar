@@ -32,6 +32,7 @@ from pharmradar.blocks.monitoring.repository import import_bundle
 from pharmradar.blocks.monitoring.sources import source_overview
 from pharmradar.database import ROOT, connect
 
+from .candidate_selection import select_candidates
 from .dossier import build_dossier, dossier_inputs, dossier_sources
 from .reports import load_report, load_trial_context, summarize_report
 from .word_dossier import word_dossier
@@ -140,6 +141,13 @@ class Handler(BaseHTTPRequestHandler):
                         load_report,
                         trial_loader=load_trial_context,
                         summarizer=summarize_cohorts,
+                        selector=lambda scope, reports: select_candidates(
+                            scope,
+                            reports,
+                            self.server.db_path,
+                            load_report,
+                            load_trial_context,
+                        ),
                     )
                 )
             if summary:

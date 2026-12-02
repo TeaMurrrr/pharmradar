@@ -204,9 +204,94 @@ def dossier_template(dossier):
     ]
     if not evidence:
         cases[2]["rows"][0][1] = "Исходы не загружены"
+    selection = dossier.get("selection")
+    if selection is not None:
+        rows = selection["rows"]
+        included = [r for r in rows if r["status"] == "include"]
+        cases[2]["paragraphs"].extend(
+            [
+                selection["note"],
+                f"Кандидатов/контекстов: {len(rows)}; "
+                f"допущено: {len(included)}. "
+                "Остальные решения и цитаты приведены в материалах отбора.",
+            ]
+        )
+        cases[2]["headers"] = [
+            "Кандидат и группа",
+            "Эффективность",
+            "Ценность и основание",
+        ]
+        cases[2]["rows"] = [
+            [
+                r["regimen"] + " · " + r["population"],
+                r["facts"]["result"]["quote"]
+                + " · источник "
+                + r["facts"]["result"]["source"],
+                r["facts"]["value"]["quote"]
+                + " · "
+                + r["rule"]
+                + ": "
+                + r["reason"]
+                + " · источник "
+                + r["facts"]["value"]["source"],
+            ]
+            for r in included
+        ] or [
+            [
+                "Нет допущенных кандидатов",
+                "Ожидаются данные или проверка",
+                "Воронка v1",
+            ]
+        ]
+        if not rows:
+            cases[2]["paragraphs"].append(
+                "Не удалось выделить препараты из доступных вмешательств. "
+                "Это не подтверждает отсутствие перспективных кандидатов."
+            )
+        audit = []
+        for row in rows:
+            lines = [
+                row["regimen"],
+                row["population"],
+                row["label"] + " · " + row["rule"] + ": " + row["reason"],
+            ]
+            for key, fact in row.get("facts", {}).items():
+                lines.append(
+                    key
+                    + ": "
+                    + fact["value"]
+                    + " · источник "
+                    + fact["source"]
+                    + " · "
+                    + fact["quote"]
+                )
+            audit.append(
+                {
+                    "title": "Отбор · " + row["drug"],
+                    "text": "\n".join(lines),
+                    "source_id": "candidate-funnel-v1",
+                }
+            )
+        admitted_sources = {
+            f["source"]
+            for r in included
+            for f in r["facts"].values()
+            if f["source"]
+        }
+        evidence = audit + [
+            item
+            for item in evidence + selection.get("evidence", [])
+            if str(item["source_id"]) in admitted_sources
+        ]
     sources = []
-    for material in dossier.get("materials", []):
+    source_ids = set()
+    for material in dossier.get("materials", []) + (
+        selection.get("materials", []) if selection else []
+    ):
         proof = material["proof"]
+        if str(proof["id"]) in source_ids:
+            continue
+        source_ids.add(str(proof["id"]))
         sources.append(
             {
                 "id": str(proof["id"]),

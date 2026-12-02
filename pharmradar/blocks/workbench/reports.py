@@ -31,7 +31,7 @@ from pharmradar.database import DEMO, DEMO_INDEX
 from .console import day_label
 
 
-def trial_report(record, download):
+def trial_report(record, download, *, studies=None):
     """Прочитать актуальный протокол NCT, сохраняя различие дат версий."""
     nct = record["study_id"]
     if not nct or not re.fullmatch(r"NCT\d{8}", nct):
@@ -43,6 +43,8 @@ def trial_report(record, download):
     ident = protocol["identificationModule"]
     if ident["nctId"] != nct:
         raise ValueError("Номер возвращённого протокола отличается от запроса")
+    if studies is not None:
+        studies.append(study)
     status = protocol.get("statusModule", {})
     posted = status.get("lastUpdatePostDateStruct", {}).get("date")
     sections = [
@@ -81,24 +83,29 @@ def trial_report(record, download):
 
 def load_trial_context(record, download=fetch):
     """Получить когорту и схему по NCT связанного события-публикации."""
-    origin, sections, links = trial_report(record, download)
+    studies = []
+    origin, sections, links = trial_report(record, download, studies=studies)
     return {
         "origin": origin,
         "sections": [
             {"title": title, "text": value}
             for title, value in sections
             if value
-            and title
-            in (
-                "Исследование",
-                "Версия реестра",
-                "Фаза",
-                "Показания",
-                "Когорта пациентов",
-                "Препарат и схема лечения",
+            and (
+                title.startswith("Клинический исход")
+                or title
+                in (
+                    "Исследование",
+                    "Версия реестра",
+                    "Фаза",
+                    "Показания",
+                    "Когорта пациентов",
+                    "Препарат и схема лечения",
+                )
             )
         ],
         "links": links,
+        "studies": studies,
     }
 
 
@@ -239,6 +246,7 @@ def load_report(record, download=fetch):
     прочих ручных записей оператор может открыть проверенную исходную
     ссылку. Сетевые адаптеры строят URL только из реквизитов реестра.
     """
+    studies = []
     adapter = record["adapter"]
     if adapter == russia.RU_TRIALS:
         origin, sections, links = rki_report(record, download)
@@ -247,7 +255,9 @@ def load_report(record, download=fetch):
     elif (
         adapter in CT_TRIAL_COUNTRIES or adapter in LEGACY_CT_ADAPTERS.values()
     ):
-        origin, sections, links = trial_report(record, download)
+        origin, sections, links = trial_report(
+            record, download, studies=studies
+        )
     elif adapter == US_REGISTRATION:
         origin, sections, links = fda_report(record, download)
     elif adapter == US_CRL:
@@ -281,6 +291,7 @@ def load_report(record, download=fetch):
         "origin": origin,
         "sections": [{"title": t, "text": v} for t, v in sections if v],
         "links": links,
+        "studies": studies,
     }
 
 

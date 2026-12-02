@@ -119,7 +119,9 @@ def dossier_inputs(db, card_id, since, through, *, disease_query=""):
     }
 
 
-def build_dossier(inputs, loader, *, trial_loader=None, summarizer=None):
+def build_dossier(
+    inputs, loader, *, trial_loader=None, summarizer=None, selector=None
+):
     """Собрать черновик в памяти с пробелами по источникам и разделам."""
     sections = [
         {"title": title, "items": []}
@@ -132,6 +134,7 @@ def build_dossier(inputs, loader, *, trial_loader=None, summarizer=None):
         )
     ]
     materials = []
+    reports = []
     for record, material_loader in dossier_materials(
         inputs, loader, trial_loader
     ):
@@ -145,6 +148,7 @@ def build_dossier(inputs, loader, *, trial_loader=None, summarizer=None):
             if record["locator"] is None:
                 raise ValueError("Версия не найдена")
             report = material_loader(record["locator"])
+            reports.append({"record": record, "report": report})
             material["links"] = report["links"]
             for field in report["sections"]:
                 title = field["title"]
@@ -197,6 +201,9 @@ def build_dossier(inputs, loader, *, trial_loader=None, summarizer=None):
         "загружены на момент создания черновика и требуют проверки "
         "для исторического среза.",
     }
+
+    if selector is not None:
+        dossier["selection"] = selector(inputs, reports)
 
     if summarizer is not None:
         try:

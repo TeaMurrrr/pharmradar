@@ -239,7 +239,7 @@ function dossierReport(data) {
     panel.append(wrapper);
     if (index === 2) {
       const evidence = el("details");
-      evidence.append(el("summary", "Материалы исследований"));
+      evidence.append(el("summary", "Материалы исследований и основания отбора"));
       for (const item of report.evidence) {
         evidence.append(el("h4", item.title + " · источник " + item.source_id),
           el("p", item.text));
