@@ -1,9 +1,7 @@
 """Пять кейсов досье по Word-образцу из папки examples."""
 
-from pharmradar.blocks.cohorts.estimation import estimation_rows
-from pharmradar.blocks.cohorts.russian_baseline import baseline_rows
-
 from .clinical_display import clinical_materials, clinical_table
+from .cohort_display import cohort_display
 from .console import day_label
 from .product_card import product_card
 
@@ -21,68 +19,13 @@ def dossier_template(dossier):
     """Разложить доступные сведения и пробелы по пяти кейсам Word-образца."""
     summary = dossier.get("summary", {})
     scheme = summary.get("scheme", {})
-    cohort = summary.get("russian_cohort", {})
-    source = cohort.get("source", "Не установлен")
-    count = cohort.get("count")
-    year = cohort.get("year")
-    measures = {
-        "eligible_patients": "Подходящие пациенты",
-        "incidence": "Новые случаи за год",
-        "prevalence": "Распространённость",
-        "unknown": "Не установлен",
-    }
-    source_note = source + (
-        ", оценка требует проверки" if source == "Qwen" else ""
-    )
+    cohort_rows, cohort_materials = cohort_display(dossier)
     cases = [
         {
             "title": CASE_TITLES[0],
-            "paragraphs": [
-                cohort.get("description")
-                or scheme.get("population")
-                or "Критерии целевых пациентов пока не установлены.",
-                cohort.get("limitations")
-                or "Российская когорта требует проверки.",
-            ],
+            "paragraphs": [],
             "headers": ["Показатель", "Сведения", "Основание"],
-            "rows": [
-                ["Территория", "Россия", source_note],
-                [
-                    "Численность",
-                    str(count) if count is not None else "Не установлена",
-                    source_note,
-                ],
-                [
-                    "Отчётный год",
-                    str(year) if year is not None else "Не указан",
-                    source_note,
-                ],
-                [
-                    "Вид численности",
-                    measures.get(cohort.get("measure"), "Не установлен"),
-                    source_note,
-                ],
-                [
-                    "Соответствие критериям",
-                    {
-                        "target": "Целевая группа",
-                        "broader": "Более широкая популяция",
-                        "unknown": "Не установлено",
-                    }.get(cohort.get("population_match"), "Не установлено"),
-                    cohort.get("reference_note")
-                    or "Первичный документ не установлен",
-                ],
-                [
-                    "Регионы и годовой ряд",
-                    "Данные не загружены",
-                    "Требуются российские источники",
-                ],
-                [
-                    "Динамика CAGR",
-                    "Не рассчитана",
-                    "Нужны сопоставимые наблюдения за разные годы",
-                ],
-            ],
+            "rows": cohort_rows,
         },
         {
             "title": CASE_TITLES[1],
@@ -200,17 +143,6 @@ def dossier_template(dossier):
             ],
         },
     ]
-    cases[0]["rows"][1][0] = "Оценка модели (не подтверждена)"
-    cases[0]["rows"].insert(
-        1,
-        [
-            "Подтверждённая численность целевой группы",
-            "Не установлена",
-            "Требуется первичный источник для выбранных критериев",
-        ],
-    )
-    cases[0]["rows"].extend(baseline_rows(dossier))
-    cases[0]["rows"].extend(estimation_rows(dossier.get("cohort_scenario")))
     # Исходные фрагменты относятся к конкретному подтверждению. Они
     # остаются под кейсом сравнения, чтобы не смешать их со сводкой Qwen.
     evidence = [
@@ -301,6 +233,7 @@ def dossier_template(dossier):
         ]
     clinical = clinical_materials(dossier.get("clinical_results", []))
     evidence.extend(clinical)
+    evidence.extend(cohort_materials)
     cases[2]["paragraphs"].append(
         f"Извлечённых измерений: {len(clinical)}. "
         + (
