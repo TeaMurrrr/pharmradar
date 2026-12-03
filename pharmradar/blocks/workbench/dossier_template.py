@@ -1,5 +1,6 @@
 """Пять кейсов досье по Word-образцу из папки examples."""
 
+from .card_drafts import enrich_card
 from .clinical_display import clinical_materials, clinical_table
 from .cohort_display import cohort_display
 from .console import day_label
@@ -281,7 +282,7 @@ def dossier_template(dossier):
         "template": TEMPLATE_NAME,
         "message": summary.get("message", "Черновик требует проверки."),
         "cases": cases,
-        "product_card": product_card(dossier),
+        "product_card": enrich_card(product_card(dossier), dossier),
         "clinical_table": clinical_table(dossier.get("clinical_results", [])),
         "evidence": evidence,
         "sources": sources,

@@ -11,7 +11,6 @@ from threading import Event, Lock, Thread
 from urllib.parse import parse_qs, urlsplit
 
 from pharmradar.blocks.cohorts.estimation import estimation_rows
-from pharmradar.blocks.evidence.dossier_summary import summarize_cohorts
 from pharmradar.blocks.identity.aliases import (
     card_suggestions,
     propose_aliases,
@@ -35,6 +34,7 @@ from pharmradar.blocks.monitoring.sources import source_overview
 from pharmradar.database import ROOT, connect
 
 from .candidate_selection import select_candidates
+from .card_drafts import summarize_dossier as summarize_cohorts
 from .dossier import build_dossier, dossier_inputs, dossier_sources
 from .excel_dossier import excel_dossier
 from .reports import load_report, load_trial_context, summarize_report
