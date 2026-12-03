@@ -59,7 +59,7 @@ async function openCard(id, createDossier = false) {
     const card = await cardRequest("/" + id);
     if (version === directoryVersion) {
       showDirectoryCard(card);
-      if (createDossier) cardDetail.querySelector('[data-action="dossier"]').click();
+      if (createDossier && card.kind === "drug") cardDetail.querySelector('[data-action="dossier"]').click();
     }
   } catch (error) {
     if (version === directoryVersion) directoryStatus.textContent = error.message;
@@ -147,7 +147,7 @@ function showDirectoryCard(card) {
       ? "Алиасы · " + card.aliases.join(", ") : "Алиасы ещё не добавлены."),
     events
   );
-  cardDetail.append(dossierDraft(card));
+  if (card.kind === "drug") cardDetail.append(dossierDraft(card));
   if (card.kind === "drug") cardDetail.append(dossierSources(card));
   cardDetail.append(form, status);
 }
@@ -194,6 +194,7 @@ async function requestDossier(card, params, progress) {
 }
 
 function dossierDraft(card, period = () => dateRange(sinceInput.value, throughInput.value), diseaseQuery = "") {
+  if (card.kind !== "drug") return el("p", "Для досье выберите препарат.");
   const panel = el("section", "", "dossier-builder");
   const button = el("button", card.kind === "drug" ? "Выбрать показание" : "Составить досье", "primary");
   button.dataset.action = "dossier";
@@ -305,7 +306,13 @@ function dossierReport(data) {
   if (!report) throw Error("Обновите локальный сервер для отчёта по Word-шаблону.");
   panel.append(el("h3", report.title), el("p", report.period),
     el("p", report.message), el("p", report.note));
-  const download = el("button", "Скачать Word", "outline");
+  const format = el("select");
+  format.setAttribute("aria-label", "Формат досье");
+  for (const [value, label] of [["xlsx", "Excel — основной"], ["docx", "Word — дополнительно"]]) {
+    const option = el("option", label); option.value = value; format.append(option);
+  }
+  const download = el("button", "Скачать Excel", "primary");
+  format.addEventListener("change", () => { download.textContent = format.value === "xlsx" ? "Скачать Excel" : "Скачать Word"; });
   download.type = "button";
   const downloadStatus = el("p");
   downloadStatus.setAttribute("role", "status");
@@ -314,34 +321,34 @@ function dossierReport(data) {
     if (cohortDirty) return;
     download.disabled = true;
     try {
-      const response = await fetch("/api/dossier/export", {
+      const response = await fetch(format.value === "xlsx" ? "/api/dossier/export.xlsx" : "/api/dossier/export", {
         method:"POST", headers:{"Content-Type":"application/json"},
         body:JSON.stringify(report)
       });
       if (!response.ok) {
         const error = await response.json();
-        throw Error(error.error || "Не удалось создать Word-файл");
+        throw Error(error.error || "Не удалось создать Файл досье");
       }
       const url = URL.createObjectURL(await response.blob());
       const a = el("a");
       a.href = url;
-      a.download = "pharmradar-dossier.docx";
+      a.download = "pharmradar-dossier." + format.value;
       panel.append(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      downloadStatus.textContent = "Word-файл подготовлен.";
+      downloadStatus.textContent = "Файл досье подготовлен.";
     } catch (error) {
       downloadStatus.textContent = error.message;
     } finally {
       download.disabled = cohortDirty;
     }
   });
-  panel.append(download, downloadStatus);
+  panel.append(format, download, downloadStatus);
   panel.append(cohortEditor(data, panel, () => {
     cohortDirty = true;
     download.disabled = true;
-    downloadStatus.textContent = "Сценарий изменён. Перед выгрузкой Word пересчитайте когорту.";
+    downloadStatus.textContent = "Сценарий изменён. Перед выгрузкой отчёта пересчитайте когорту.";
   }));
   for (const [index, section] of report.cases.entries()) {
     panel.append(el("h4", (index + 1) + ". " + section.title));
@@ -636,7 +643,7 @@ function cohortEditor(data, panel, onDirty = () => {}) {
   add.addEventListener("click", () => { addStep(); changed(); }); addStep();
   form.append(steps, add);
   const reviewed = field(form, "Подтверждаю сверку источников, знаменателей и применимости долей", "checkbox");
-  const submit = el("button", "Пересчитать и включить в Word"); submit.type = "submit";
+  const submit = el("button", "Пересчитать и включить в отчёт"); submit.type = "submit";
   const status = el("p"); status.setAttribute("role", "status");
   status.textContent = draftMessage || data.cohortDraftMessage || "";
   const forget = el("button", "Удалить сохранённый черновик");
@@ -668,7 +675,7 @@ function cohortEditor(data, panel, onDirty = () => {}) {
       const draft = readDraft();
       localStorage.setItem(draftKey, JSON.stringify(draft));
       data.cohortScenario = draft;
-      status.textContent = "Черновик сохранён в этом браузере. Расчёт и Word не изменены; для применения нужен пересчёт.";
+      status.textContent = "Черновик сохранён в этом браузере. Расчёт и Отчёт не изменены; для применения нужен пересчёт.";
     } catch (error) { status.textContent = "Черновик не сохранён: " + error.message; }
   });
   const exportDraft = el("button", "Скачать сценарий"); exportDraft.type = "button";
@@ -693,7 +700,7 @@ function cohortEditor(data, panel, onDirty = () => {}) {
       const draft = readCohortFile(await file.text(), data);
       if (!revision.accepts(before)) throw Error("Поля изменились во время чтения файла. Повторите загрузку.");
       fillDraft(draft); changed();
-      status.textContent = "Сценарий загружен в форму. Проверьте источники, сохраните черновик или пересчитайте. Word пока не изменён.";
+      status.textContent = "Сценарий загружен в форму. Проверьте источники, сохраните черновик или пересчитайте. Отчёт пока не изменён.";
     } catch (error) { status.textContent = "Сценарий не загружен: " + error.message; }
     finally { importFile.value = ""; }
   });

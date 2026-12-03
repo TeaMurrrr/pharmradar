@@ -28,6 +28,7 @@ class ProgressTests(unittest.TestCase):
 
                 with (
                     patch("pharmradar.blocks.workbench.web.connect"),
+                    patch("pharmradar.blocks.workbench.web.require_drug"),
                     patch(
                         "pharmradar.blocks.workbench.web.dossier_inputs",
                         return_value={},

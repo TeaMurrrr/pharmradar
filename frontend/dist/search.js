@@ -123,7 +123,8 @@ function eventDetails(r) {
     const dossier = el("button", "Составить досье · " + card.name, "outline");
     dossier.type = "button";
     dossier.addEventListener("click", () => openCard(card.id, true));
-    links.append(button, dossier);
+    links.append(button);
+    if (card.kind === "drug") links.append(dossier);
   }
   for (const source of r.links) {
     const a = el("a",source.title);

@@ -36,6 +36,7 @@ from pharmradar.database import ROOT, connect
 
 from .candidate_selection import select_candidates
 from .dossier import build_dossier, dossier_inputs, dossier_sources
+from .excel_dossier import excel_dossier
 from .reports import load_report, load_trial_context, summarize_report
 from .word_dossier import word_dossier
 
@@ -97,6 +98,7 @@ class Handler(BaseHTTPRequestHandler):
             progress("Поиск событий выбранного периода")
             with closing(connect(self.server.db_path, reader=True)) as db:
                 db.execute("BEGIN")
+                require_drug(db, card_id)
                 inputs = dossier_inputs(
                     db,
                     card_id,
@@ -152,6 +154,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/cards",
                 "/api/search/aliases",
                 "/api/dossier/export",
+                "/api/dossier/export.xlsx",
                 "/api/cohort/estimate",
             )
             and not summary
@@ -176,7 +179,12 @@ class Handler(BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length", 0))
             limit = (
                 5_000_000
-                if self.path in ("/api/import", "/api/dossier/export")
+                if self.path
+                in (
+                    "/api/import",
+                    "/api/dossier/export",
+                    "/api/dossier/export.xlsx",
+                )
                 else 16_384
             )
             if not 0 < size <= limit:
@@ -187,6 +195,13 @@ class Handler(BaseHTTPRequestHandler):
             params = json.loads(body)
             if self.path == "/api/cohort/estimate":
                 return self.json({"rows": estimation_rows(params)})
+            if self.path == "/api/dossier/export.xlsx":
+                return self.send_body(
+                    excel_dossier(params),
+                    "application/vnd.openxmlformats-officedocument."
+                    "spreadsheetml.sheet",
+                    attachment="pharmradar-dossier.xlsx",
+                )
             if self.path == "/api/dossier/export":
                 return self.send_body(
                     word_dossier(params),
@@ -212,6 +227,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Неизвестный параметр досье")
                 with closing(connect(self.server.db_path, reader=True)) as db:
                     db.execute("BEGIN")
+                    require_drug(db, int(operation[1]))
                     inputs = dossier_inputs(
                         db,
                         int(operation[1]),
@@ -509,3 +525,10 @@ def serve(db_path, port, *, auto_refresh=True):
             server.serve_forever()
         finally:
             stopped.set()
+
+
+def require_drug(db, card_id):
+    """Ограничить публичную сборку досье конкретным препаратом."""
+    card = get_card(db, card_id)
+    if not card or card.get("kind") != "drug":
+        raise ValueError("Досье создаётся только по препарату")
