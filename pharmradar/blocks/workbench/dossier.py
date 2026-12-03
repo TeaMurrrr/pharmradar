@@ -4,6 +4,7 @@ import re
 from http.client import HTTPException
 
 from pharmradar.blocks.evidence.applicability import selected_application
+from pharmradar.blocks.evidence.protocol_facts import protocol_facts
 from pharmradar.blocks.identity.cards import (
     cards_by_event,
     get_card,
@@ -199,6 +200,7 @@ def build_dossier(
     materials = []
     reports = []
     clinical_results = {}
+    facts = {}
     loaded = 0
     for record, material_loader in dossier_materials(
         inputs, loader, trial_loader
@@ -222,6 +224,14 @@ def build_dossier(
                 raise ValueError("Версия не найдена")
             report = material_loader(record["locator"])
             reports.append({"record": record, "report": report})
+            for study in report.get("studies", []):
+                for fact in protocol_facts(study, inputs["card"]):
+                    key = (
+                        fact["study_id"],
+                        fact["path"],
+                        fact["version_date"],
+                    )
+                    facts.setdefault(key, fact)
             for row in report.get("clinical_results", []):
                 # Один актуальный протокол может иметь несколько региональных
                 # подтверждений. Число результатов от этого не увеличивается.
@@ -293,6 +303,7 @@ def build_dossier(
         "materials": materials,
         "event_count": len(inputs["events"]),
         "clinical_results": list(clinical_results.values()),
+        "protocol_facts": list(facts.values()),
         "note": "Период задаёт отбор событий каталога. Подробности источников "
         "загружены на момент создания черновика и требуют проверки "
         "для исторического среза.",

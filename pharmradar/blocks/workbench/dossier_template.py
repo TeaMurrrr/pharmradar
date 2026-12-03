@@ -5,6 +5,7 @@ from .clinical_display import clinical_materials, clinical_table
 from .cohort_display import cohort_display
 from .console import day_label
 from .product_card import product_card
+from .protocol_display import enrich_protocol, fill_protocol_fields
 
 CASE_TITLES = (
     "Сколько пациентов соответствуют заданным критериям",
@@ -272,6 +273,8 @@ def dossier_template(dossier):
         )
     card = enrich_card(product_card(dossier), dossier)
     enrich_cases(cases, card, dossier)
+    enrich_protocol(card, cases, dossier)
+    fill_protocol_fields(card, dossier)
     return {
         "title": "Досье "
         + (dossier["card"].get("name") or str(dossier["card"].get("id", "")))
