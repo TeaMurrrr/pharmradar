@@ -357,7 +357,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path)
         try:
             if path.path in ("/", "/index.html"):
-                html = (STATIC / "index.html").read_text()
+                # Файл интерфейса в UTF-8 независимо от кодировки Windows.
+                html = (STATIC / "index.html").read_text(encoding="utf-8")
                 # При работе с SQLite не отправляем даже шаблон учебного
                 # выпуска. Выдача строится только из результата локального API.
                 before, tail = html.split("<!-- historical cards -->", 1)
