@@ -5,6 +5,7 @@ from http.client import HTTPException
 
 from pharmradar.blocks.evidence.applicability import selected_application
 from pharmradar.blocks.evidence.protocol_facts import protocol_facts
+from pharmradar.blocks.evidence.safety import safety_rows
 from pharmradar.blocks.identity.cards import (
     cards_by_event,
     get_card,
@@ -201,6 +202,7 @@ def build_dossier(
     reports = []
     clinical_results = {}
     facts = {}
+    safety = {}
     loaded = 0
     for record, material_loader in dossier_materials(
         inputs, loader, trial_loader
@@ -225,6 +227,9 @@ def build_dossier(
             report = material_loader(record["locator"])
             reports.append({"record": record, "report": report})
             for study in report.get("studies", []):
+                for row in safety_rows(study):
+                    key = (row["study_id"], row["path"], row["version_date"])
+                    safety.setdefault(key, row)
                 for fact in protocol_facts(study, inputs["card"]):
                     key = (
                         fact["study_id"],
@@ -304,6 +309,7 @@ def build_dossier(
         "event_count": len(inputs["events"]),
         "clinical_results": list(clinical_results.values()),
         "protocol_facts": list(facts.values()),
+        "safety_results": list(safety.values()),
         "note": "Период задаёт отбор событий каталога. Подробности источников "
         "загружены на момент создания черновика и требуют проверки "
         "для исторического среза.",

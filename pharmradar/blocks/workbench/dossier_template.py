@@ -6,6 +6,7 @@ from .cohort_display import cohort_display
 from .console import day_label
 from .product_card import product_card
 from .protocol_display import enrich_protocol, fill_protocol_fields
+from .safety_display import enrich_safety
 
 CASE_TITLES = (
     "Сколько пациентов соответствуют заданным критериям",
@@ -275,6 +276,7 @@ def dossier_template(dossier):
     enrich_cases(cases, card, dossier)
     enrich_protocol(card, cases, dossier)
     fill_protocol_fields(card, dossier)
+    enrich_safety(card, cases, dossier)
     return {
         "title": "Досье "
         + (dossier["card"].get("name") or str(dossier["card"].get("id", "")))

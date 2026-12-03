@@ -16,6 +16,7 @@ from pharmradar.blocks.evidence.regimens import (
     intervention_roles,
     regimen_sections,
 )
+from pharmradar.blocks.evidence.safety import safety_rows
 from pharmradar.blocks.identity.aliases import request_json
 from pharmradar.blocks.monitoring import russia
 from pharmradar.blocks.monitoring.adapters import (
@@ -39,6 +40,7 @@ from pharmradar.blocks.monitoring.pubmed import (
 from pharmradar.database import DEMO, DEMO_INDEX
 
 from .console import day_label
+from .safety_display import safety_table
 
 
 def trial_report(record, download, *, studies=None):
@@ -84,6 +86,10 @@ def trial_report(record, download, *, studies=None):
     sections.extend(population_sections(protocol))
     sections.extend(regimen_sections(protocol))
     sections.extend(outcome_sections(study))
+    sections.extend(
+        ("Безопасность · " + label, value + "\n" + basis)
+        for label, value, basis in safety_table(safety_rows(study))
+    )
     links = [*record["links"], {"title": "Исходная запись API", "url": url}]
     articles, references = publication_evidence(protocol)
     # При наличии измерений не увеличиваем число запросов поиском статей.
@@ -127,6 +133,7 @@ def load_trial_context(record, download=fetch):
             if value
             and (
                 title.startswith("Клинический исход")
+                or title.startswith("Безопасность · ")
                 or title.startswith("Аннотация PubMed")
                 or title
                 in (
@@ -144,6 +151,9 @@ def load_trial_context(record, download=fetch):
         "studies": studies,
         "clinical_results": [
             row for study in studies for row in outcome_rows(study)
+        ],
+        "safety_results": [
+            row for study in studies for row in safety_rows(study)
         ],
         "intervention_roles": [
             role
@@ -338,6 +348,9 @@ def load_report(record, download=fetch):
         "studies": studies,
         "clinical_results": [
             row for study in studies for row in outcome_rows(study)
+        ],
+        "safety_results": [
+            row for study in studies for row in safety_rows(study)
         ],
         "intervention_roles": [
             role
