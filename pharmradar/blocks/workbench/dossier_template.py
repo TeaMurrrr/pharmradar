@@ -4,6 +4,7 @@ from .card_drafts import enrich_card, enrich_cases
 from .clinical_display import clinical_materials, clinical_table
 from .cohort_display import cohort_display
 from .console import day_label
+from .observation_display import enrich_observations
 from .product_card import product_card
 from .protocol_display import enrich_protocol, fill_protocol_fields
 from .safety_display import enrich_safety
@@ -277,6 +278,7 @@ def dossier_template(dossier):
     enrich_protocol(card, cases, dossier)
     fill_protocol_fields(card, dossier)
     enrich_safety(card, cases, dossier)
+    enrich_observations(card, cases, dossier)
     return {
         "title": "Досье "
         + (dossier["card"].get("name") or str(dossier["card"].get("id", "")))

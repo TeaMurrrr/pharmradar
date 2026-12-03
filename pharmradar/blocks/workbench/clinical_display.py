@@ -113,15 +113,28 @@ def clinical_table(rows):
                 f"{display(row.get('study_id'))}: "
                 f"{display(row.get('outcome'))}\n"
                 f"Группа: {display(row.get('group_title'))}\n"
-                f"Популяция: {display(row.get('population'))}",
+                f"Популяция: {display(row.get('population'))}\n"
+                f"Класс: {display(row.get('class'))}; "
+                f"категория: {display(row.get('category'))}",
                 f"Значение: {display(row.get('value'))} "
                 f"{display(row.get('unit'))}\n"
                 f"Числитель: {display(count)}; знаменатель: {denominators}\n"
                 f"Срок: {display(row.get('time_frame'))}\n"
-                f"Дата анализа: {display(row.get('analysis_date'))}",
+                f"Дата анализа: {display(row.get('analysis_date'))}\n"
+                f"Параметр: {display(row.get('parameter_type'))}; "
+                f"разброс: {display(row.get('dispersion_type'))}\n"
+                f"Границы: {display(row.get('lower_limit'))} — "
+                f"{display(row.get('upper_limit'))}",
                 f"{display(row.get('source_url'))}\n"
                 f"Координата: {display(row.get('path'))}\n"
-                "Применимость требует проверки. "
+                "Знаменатели: "
+                + "; ".join(
+                    display(d.get("path")) for d in row.get("denominators", [])
+                )
+                + "\n"
+                + f"Публикация: {display(row.get('results_published'))}; "
+                + f"версия: {display(row.get('version_date'))}.\n"
+                + "Применимость требует проверки. "
                 + " ".join(row.get("limitations", [])),
             ]
         )
