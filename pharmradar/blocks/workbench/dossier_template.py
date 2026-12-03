@@ -1,6 +1,6 @@
 """Пять кейсов досье по Word-образцу из папки examples."""
 
-from .card_drafts import enrich_card
+from .card_drafts import enrich_card, enrich_cases
 from .clinical_display import clinical_materials, clinical_table
 from .cohort_display import cohort_display
 from .console import day_label
@@ -270,6 +270,8 @@ def dossier_template(dossier):
         cases[1]["paragraphs"].insert(
             0, "Выбранное показание: " + indication_name
         )
+    card = enrich_card(product_card(dossier), dossier)
+    enrich_cases(cases, card, dossier)
     return {
         "title": "Досье "
         + (dossier["card"].get("name") or str(dossier["card"].get("id", "")))
@@ -282,7 +284,7 @@ def dossier_template(dossier):
         "template": TEMPLATE_NAME,
         "message": summary.get("message", "Черновик требует проверки."),
         "cases": cases,
-        "product_card": enrich_card(product_card(dossier), dossier),
+        "product_card": card,
         "clinical_table": clinical_table(dossier.get("clinical_results", [])),
         "evidence": evidence,
         "sources": sources,
