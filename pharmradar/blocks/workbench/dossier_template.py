@@ -5,6 +5,7 @@ from pharmradar.blocks.cohorts.russian_baseline import baseline_rows
 
 from .clinical_display import clinical_materials, clinical_table
 from .console import day_label
+from .product_card import product_card
 
 CASE_TITLES = (
     "Сколько пациентов соответствуют заданным критериям",
@@ -347,6 +348,7 @@ def dossier_template(dossier):
         "template": TEMPLATE_NAME,
         "message": summary.get("message", "Черновик требует проверки."),
         "cases": cases,
+        "product_card": product_card(dossier),
         "clinical_table": clinical_table(dossier.get("clinical_results", [])),
         "evidence": evidence,
         "sources": sources,

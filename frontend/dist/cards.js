@@ -774,6 +774,7 @@ function dossierWorkbook(report) {
     rows: [["Показание", report.indication], ["Период", report.period], ["Статус", report.message],
       ["Ограничения", report.note]], paragraphs: []},
     ...report.cases.map((section, i) => ({...section, name: names[i]}))];
+  if (report.product_card) sheets.unshift({...report.product_card, name: "Карточка препарата"});
   if (report.clinical_table) sheets.push({...report.clinical_table, name: "Клинические результаты"});
   sheets.push({name: "Материалы", title: "Материалы и основания отбора", paragraphs: [],
     headers: ["Источник ID", "Материал", "Текст"], rows: report.evidence.map(e => [e.source_id, e.title, e.text])});
@@ -784,6 +785,7 @@ function dossierWorkbook(report) {
   function show(index) {
     buttons.forEach((b, i) => { b.setAttribute("aria-selected", String(i === index)); b.tabIndex = i === index ? 0 : -1; });
     const sheet = sheets[index];
+    view.className = "dossier-sheet-view" + (sheet.name === "Карточка препарата" ? " product-card-sheet" : "");
     view.replaceChildren(el("h4", sheet.title));
     for (const p of sheet.paragraphs || []) view.append(el("p", p));
     const scroll = el("div", "", "dossier-table");

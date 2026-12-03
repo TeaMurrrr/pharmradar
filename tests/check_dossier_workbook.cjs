@@ -23,3 +23,6 @@ const body = view.children[1].children[0].children[1];
 assert.equal(body.children[0].children[2].textContent, '14 из 28');
 assert.equal(body.children[0].children[3].children[0].href, 'https://example.org/source');
 console.log('dossier workbook checks passed');
+const withCard = context.dossierWorkbook({title:'Drug', cases:Array(5).fill(section), product_card:{...section, title:'Карточка препарата Drug'}, evidence:[], sources:[]});
+assert.equal(withCard.children[0].children[0].textContent, 'Карточка препарата');
+assert.equal(withCard.children[1].children[0].textContent, 'Карточка препарата Drug');

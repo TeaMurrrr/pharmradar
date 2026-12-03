@@ -95,6 +95,29 @@ def excel_dossier(report):
         page.print_title_rows = "1:5"
         return page
 
+    product = report.get("product_card")
+    if product:
+        if (
+            not isinstance(product, dict)
+            or len(product.get("headers", [])) != 4
+            or any(
+                not isinstance(row, list)
+                or len(row) != 4
+                or any(not isinstance(v, str) for v in row)
+                for row in product.get("rows", [])
+            )
+        ):
+            raise ValueError("Неверная карточка препарата")
+        page = sheet(
+            "Карточка препарата",
+            product["title"],
+            product["headers"],
+            product["rows"],
+        )
+        page.column_dimensions["E"].width = 65
+        for row in page.iter_rows(min_row=6, min_col=2, max_col=2):
+            row[0].fill = PatternFill("solid", fgColor="0B6267")
+            row[0].font = Font(name="Calibri", size=10, color="FFFFFF")
     sheet(
         "Досье",
         report["title"],
