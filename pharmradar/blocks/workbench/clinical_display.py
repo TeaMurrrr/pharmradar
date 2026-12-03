@@ -94,3 +94,50 @@ def clinical_materials(rows):
             }
         )
     return items
+
+
+def clinical_table(rows):
+    """Показать исходы в основной таблице без автоматического допуска."""
+    result = []
+    for row in rows:
+        count = row.get("numerator")
+        denominators = (
+            "; ".join(
+                f"{display(d.get('value'))} {display(d.get('units'))}"
+                for d in row.get("denominators", [])
+            )
+            or "не указан"
+        )
+        result.append(
+            [
+                f"{display(row.get('study_id'))}: "
+                f"{display(row.get('outcome'))}\n"
+                f"Группа: {display(row.get('group_title'))}\n"
+                f"Популяция: {display(row.get('population'))}",
+                f"Значение: {display(row.get('value'))} "
+                f"{display(row.get('unit'))}\n"
+                f"Числитель: {display(count)}; знаменатель: {denominators}\n"
+                f"Срок: {display(row.get('time_frame'))}\n"
+                f"Дата анализа: {display(row.get('analysis_date'))}",
+                f"{display(row.get('source_url'))}\n"
+                f"Координата: {display(row.get('path'))}\n"
+                "Применимость требует проверки. "
+                + " ".join(row.get("limitations", [])),
+            ]
+        )
+    return {
+        "title": "Наблюдавшиеся клинические результаты",
+        "headers": ["Исследование и группа", "Результат", "Основание"],
+        "paragraphs": [
+            "Извлечённые данные, включая не допущенные "
+            "воронкой. Не являются сравнением эффективности."
+        ],
+        "rows": result
+        or [
+            [
+                "Нет измерений",
+                "Результаты не получены",
+                "Проверьте материалы и доступность источников",
+            ]
+        ],
+    }

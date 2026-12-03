@@ -70,3 +70,19 @@ class ClinicalDisplayTests(unittest.TestCase):
             "не доказывает отсутствие клинического эффекта",
             report["cases"][2]["paragraphs"][-1],
         )
+
+    def test_primary_table_preserves_publication_denominator(self):
+        from pharmradar.blocks.evidence.publications import (
+            reviewed_outcome_rows,
+        )
+
+        dossier = self.dossier()
+        dossier["clinical_results"] = reviewed_outcome_rows(
+            "NCT05067140", "2024-05-30"
+        )
+        report = dossier_template(dossier)
+        table = report["clinical_table"]
+        self.assertIn("14", table["rows"][0][1])
+        self.assertIn("28 Participants", table["rows"][0][1])
+        self.assertNotIn("103 Participants", table["rows"][0][1])
+        self.assertIn("требует проверки", table["rows"][0][2])

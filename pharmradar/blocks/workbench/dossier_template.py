@@ -3,7 +3,7 @@
 from pharmradar.blocks.cohorts.estimation import estimation_rows
 from pharmradar.blocks.cohorts.russian_baseline import baseline_rows
 
-from .clinical_display import clinical_materials
+from .clinical_display import clinical_materials, clinical_table
 from .console import day_label
 
 CASE_TITLES = (
@@ -347,6 +347,7 @@ def dossier_template(dossier):
         "template": TEMPLATE_NAME,
         "message": summary.get("message", "Черновик требует проверки."),
         "cases": cases,
+        "clinical_table": clinical_table(dossier.get("clinical_results", [])),
         "evidence": evidence,
         "sources": sources,
     }

@@ -48,7 +48,7 @@ def sample_report():
 class ExcelDossierTests(unittest.TestCase):
     def test_roundtrip_sources_and_literal_formula(self):
         book = load_workbook(io.BytesIO(excel_dossier(sample_report())))
-        self.assertEqual(len(book.sheetnames), 8)
+        self.assertEqual(len(book.sheetnames), 9)
         self.assertEqual(book["Материалы"]["D6"].value, "=1+2")
         self.assertEqual(book["Материалы"]["D6"].data_type, "s")
         self.assertEqual(book["Материалы"]["D7"].value, "14 из 28")
@@ -95,4 +95,4 @@ class ExcelDossierTests(unittest.TestCase):
         Handler.do_POST(request)
         args = request.send_body.call_args.args
         self.assertIn("spreadsheetml.sheet", args[1])
-        self.assertEqual(len(load_workbook(io.BytesIO(args[0])).sheetnames), 8)
+        self.assertEqual(len(load_workbook(io.BytesIO(args[0])).sheetnames), 9)

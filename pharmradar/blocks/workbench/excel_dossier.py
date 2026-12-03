@@ -121,6 +121,25 @@ def excel_dossier(report):
     for name, case in zip(names, report["cases"]):
         rows = [[p, "", ""] for p in case["paragraphs"]] + case["rows"]
         sheet(name, case["title"], case["headers"], rows)
+    clinical = report.get("clinical_table")
+    if clinical:
+        if (
+            not isinstance(clinical, dict)
+            or len(clinical.get("headers", [])) != 3
+            or any(
+                not isinstance(row, list)
+                or len(row) != 3
+                or any(not isinstance(v, str) for v in row)
+                for row in clinical.get("rows", [])
+            )
+        ):
+            raise ValueError("Неверная клиническая таблица")
+        sheet(
+            "Клинические результаты",
+            "Наблюдавшиеся результаты",
+            clinical["headers"],
+            clinical["rows"],
+        )
     materials = []
     for item in report["evidence"]:
         # Разделение на строки сохраняет полный текст и читаемую высоту.

@@ -211,3 +211,13 @@ html[data-demo] .catalog-entry { display: none; }
 .dossier-indication details a { display: block; margin: .4rem 0; overflow-wrap: anywhere; }
 .dossier-indications.is-selected { display: block; border-left: 4px solid #196c59; padding: .2rem 1rem; background: #edf5f2; }
 .dossier-builder > [role="status"] { overflow-wrap: anywhere; }
+
+.dossier-workbook { border: 1px solid #cbd5e1; margin-top: 16px; background: white; }
+.dossier-sheet-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; background: #edf3f1; }
+.dossier-sheet-tabs button { font-size: 13px; padding: 8px 12px; border-radius: 3px; }
+.dossier-sheet-tabs [aria-selected="true"] { background: #176b4a; color: white; }
+.dossier-sheet-view { padding: 12px; }
+.dossier-sheet-view td { white-space: pre-wrap; min-width: 180px; max-width: 600px; overflow-wrap: anywhere; vertical-align: top; }
+.dossier-sheet-view thead th { position: sticky; top: 0; background: #edf3f1; z-index: 1; }
+.dossier-sheet-view .dossier-table { max-height: 65vh; overflow: auto; }
+.dossier-sheet-view tbody th { background: #f3f5f7; color: #64748b; font-weight: normal; }

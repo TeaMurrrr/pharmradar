@@ -350,48 +350,7 @@ function dossierReport(data) {
     download.disabled = true;
     downloadStatus.textContent = "Сценарий изменён. Перед выгрузкой отчёта пересчитайте когорту.";
   }));
-  for (const [index, section] of report.cases.entries()) {
-    panel.append(el("h4", (index + 1) + ". " + section.title));
-    for (const text of section.paragraphs) panel.append(el("p", text));
-    const wrapper = el("div", "", "dossier-table");
-    const table = el("table");
-    const head = el("thead"), row = el("tr");
-    for (const label of section.headers) {
-      const th = el("th", label);
-      th.scope = "col";
-      row.append(th);
-    }
-    head.append(row);
-    const body = el("tbody");
-    for (const values of section.rows) {
-      const tr = el("tr");
-      for (const value of values) tr.append(el("td", value));
-      body.append(tr);
-    }
-    table.append(head, body);
-    wrapper.append(table);
-    panel.append(wrapper);
-    if (index === 2) {
-      const evidence = el("details");
-      evidence.append(el("summary", "Материалы исследований и основания отбора"));
-      for (const item of report.evidence) {
-        evidence.append(el("h4", item.title + " · источник " + item.source_id),
-          el("p", item.text));
-      }
-      panel.append(evidence);
-    }
-  }
-  panel.append(el("h4", "Материалы и ссылки"));
-  if (!report.sources.length) panel.append(el("p", "Материалы источников не загружены."));
-  for (const source of report.sources) {
-    panel.append(el("p", source.id + " · " + source.name));
-    if (source.status === "unavailable") panel.append(el("p", "Материал недоступен."));
-    for (const link of source.links) {
-      const a = el("a", link.title);
-      a.href = link.url;
-      panel.append(a, el("br"));
-    }
-  }
+  panel.append(dossierWorkbook(report));
   return panel;
 }
 
@@ -802,4 +761,62 @@ function readCohortFile(text, data) {
   if (!expected.card || JSON.stringify(file.context) !== JSON.stringify(expected))
     throw Error("Не совпадают препарат/заболевание, показание, формы или период");
   return cohortDraft(file.draft);
+}
+
+
+function dossierWorkbook(report) {
+  const book = el("section", "", "dossier-workbook");
+  const tabs = el("div", "", "dossier-sheet-tabs");
+  tabs.setAttribute("role", "tablist"); tabs.setAttribute("aria-label", "Листы досье");
+  const view = el("div", "", "dossier-sheet-view"); view.setAttribute("role", "tabpanel");
+  const names = ["Пациенты РФ", "Применение", "Клиническое сравнение", "Потребность", "Решение"];
+  const sheets = [{name: "Досье", title: report.title, headers: ["Поле", "Сведения"],
+    rows: [["Показание", report.indication], ["Период", report.period], ["Статус", report.message],
+      ["Ограничения", report.note]], paragraphs: []},
+    ...report.cases.map((section, i) => ({...section, name: names[i]}))];
+  if (report.clinical_table) sheets.push({...report.clinical_table, name: "Клинические результаты"});
+  sheets.push({name: "Материалы", title: "Материалы и основания отбора", paragraphs: [],
+    headers: ["Источник ID", "Материал", "Текст"], rows: report.evidence.map(e => [e.source_id, e.title, e.text])});
+  sheets.push({name: "Источники", title: "Источники", paragraphs: [],
+    headers: ["ID", "Источник", "Дата", "Доступность", "Документ", "Ссылка"],
+    rows: report.sources.flatMap(s => (s.links.length ? s.links : [{}]).map(l => [s.id, s.name, s.published, s.status, l.title, l.url]))});
+  const buttons = [];
+  function show(index) {
+    buttons.forEach((b, i) => { b.setAttribute("aria-selected", String(i === index)); b.tabIndex = i === index ? 0 : -1; });
+    const sheet = sheets[index];
+    view.replaceChildren(el("h4", sheet.title));
+    for (const p of sheet.paragraphs || []) view.append(el("p", p));
+    const scroll = el("div", "", "dossier-table");
+    const table = el("table"), head = el("thead"), header = el("tr");
+    header.append(el("th", "№"));
+    sheet.headers.forEach((h, i) => { const th = el("th", String.fromCharCode(65+i) + " · " + h); th.scope = "col"; header.append(th); });
+    head.append(header); table.append(head);
+    const body = el("tbody");
+    sheet.rows.forEach((values, i) => {
+      const tr = el("tr"); const number = el("th", String(i+1)); number.scope = "row"; tr.append(number);
+      values.forEach(value => {
+        const td = el("td");
+        const text = value == null ? "Не указано" : String(value);
+        if (/^https?:\/\/[^\s]+$/.test(text)) { const a = el("a", "Открыть источник"); a.href = text; a.target = "_blank"; a.rel = "noopener noreferrer"; td.append(a); }
+        else td.textContent = text;
+        tr.append(td);
+      });
+      body.append(tr);
+    });
+    table.append(body); scroll.append(table); view.append(scroll);
+    if (!sheet.rows.length) view.append(el("p", "Данные для этого листа не получены."));
+  }
+  sheets.forEach((sheet, i) => {
+    const button = el("button", sheet.name); button.type = "button"; button.setAttribute("role", "tab");
+    button.addEventListener("click", () => show(i));
+    button.addEventListener("keydown", event => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === "Home" ? 0 : event.key === "End" ? sheets.length-1 : (i + (event.key === "ArrowRight" ? 1 : -1) + sheets.length) % sheets.length;
+      show(next); buttons[next].focus();
+    });
+    buttons.push(button); tabs.append(button);
+  });
+  book.append(tabs, view); show(0);
+  return book;
 }
